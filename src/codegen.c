@@ -37,13 +37,6 @@ enum MemForm {
   MEM_LABEL,
 };
 
-// Builtin helper names referenced by codegen-generated call sequences.
-static struct Slice kBuiltinSmul = {"smul", 4};
-static struct Slice kBuiltinSdiv = {"sdiv", 4};
-static struct Slice kBuiltinSmod = {"smod", 4};
-static struct Slice kBuiltinUmul = {"umul", 4};
-static struct Slice kBuiltinUdiv = {"udiv", 4};
-static struct Slice kBuiltinUmod = {"umod", 4};
 static struct Slice kFunctionEpilogueLabel = {"Function Epilogue", 17};
 static struct Slice kFunctionPrologueLabel = {"Function Prologue", 17};
 static struct Slice kFunctionBodyLabel = {"Function Body", 13};
@@ -115,6 +108,8 @@ static bool is_encodable_imm(enum MachineInstrType type, int imm) {
     case MACHINE_SUBB:
     // `cmp rA, imm` is a sub with the arithmetic immediate.
     case MACHINE_CMP:
+    // `mul` is the only multiply/divide op with an immediate form.
+    case MACHINE_MUL:
       return fits_signed_bits(imm, kAluArithImmBits);
 
     // Bitwise: one byte at any of the four byte lanes.
@@ -539,37 +534,6 @@ static void store_operand(struct Emitter* e, const struct Operand* dst, enum Reg
 // Control-flow sequences
 // ---------------------------------------------------------------------------
 
-// Call a two-argument builtin: move src_a to r1 and src_b to r2, call, and
-// copy the result from r1 to dst_reg. The two moves form a parallel copy, so
-// they are ordered to never overwrite a source before it is read: if src_b
-// is in r1, r2 is written first, and if the sources sit in each other's
-// argument register they are swapped through scratch A, which cannot hold
-// either (both are r1/r2). The helpers modify only r1-r8 (docs/abi.md).
-static void emit_builtin_call(struct Emitter* e, struct Slice* label, enum Reg dst_reg,
-                              enum Reg src_a, enum Reg src_b) {
-  if (src_a == R2 && src_b == R1) {
-    emit_reg2(e, MACHINE_MOV, kScratchRegA, R1);
-    emit_reg2(e, MACHINE_MOV, R1, R2);
-    emit_reg2(e, MACHINE_MOV, R2, kScratchRegA);
-  } else if (src_b == R1) {
-    emit_reg2(e, MACHINE_MOV, R2, src_b);
-    if (src_a != R1) {
-      emit_reg2(e, MACHINE_MOV, R1, src_a);
-    }
-  } else {
-    if (src_a != R1) {
-      emit_reg2(e, MACHINE_MOV, R1, src_a);
-    }
-    if (src_b != R2) {
-      emit_reg2(e, MACHINE_MOV, R2, src_b);
-    }
-  }
-  emit_target(e, MACHINE_CALL, label, 0);
-  if (dst_reg != R1) {
-    emit_reg2(e, MACHINE_MOV, dst_reg, R1);
-  }
-}
-
 // A leaf function that never touches bp can skip the frame entirely: ra is
 // never overwritten and nothing is addressed relative to bp. Saving
 // callee-saved registers needs the frame (their slots are bp-relative).
@@ -734,10 +698,10 @@ static void lower_cond_jump(struct Emitter* e, const struct AsmCondJump* jump) {
 }
 
 // Emit an ALU operation on src_reg_a and src_reg_b with the result in dst_reg.
-// dst_reg may equal either source. Operations with no single machine
-// instruction call a builtin helper, which may modify r1-r8 (docs/abi.md).
-// The set of builtin ops must match alu_op_needs_builtin_call in asm_gen.c,
-// which leaf detection and liveness rely on.
+// dst_reg may equal either source. Every op is one machine instruction. The
+// low 32 bits of a product do not depend on signedness, so both multiplies
+// are `mul`; divide and modulo pick the signed or unsigned instruction, whose
+// results for a zero divisor are defined by docs/ISA.md ("Divide").
 static void emit_binary_reg_op(struct Emitter* e, enum ALUOp op, enum Reg dst_reg, enum Reg src_reg_a, enum Reg src_reg_b) {
   switch (op) {
     case ALU_ADD:
@@ -758,12 +722,22 @@ static void emit_binary_reg_op(struct Emitter* e, enum ALUOp op, enum Reg dst_re
     case ALU_MOV:
       emit_reg2(e, MACHINE_MOV, dst_reg, src_reg_b);
       return;
-    case ALU_SMUL: emit_builtin_call(e, &kBuiltinSmul, dst_reg, src_reg_a, src_reg_b); return;
-    case ALU_SDIV: emit_builtin_call(e, &kBuiltinSdiv, dst_reg, src_reg_a, src_reg_b); return;
-    case ALU_SMOD: emit_builtin_call(e, &kBuiltinSmod, dst_reg, src_reg_a, src_reg_b); return;
-    case ALU_UMUL: emit_builtin_call(e, &kBuiltinUmul, dst_reg, src_reg_a, src_reg_b); return;
-    case ALU_UDIV: emit_builtin_call(e, &kBuiltinUdiv, dst_reg, src_reg_a, src_reg_b); return;
-    case ALU_UMOD: emit_builtin_call(e, &kBuiltinUmod, dst_reg, src_reg_a, src_reg_b); return;
+    case ALU_SMUL:
+    case ALU_UMUL:
+      emit_alu_rrr(e, MACHINE_MUL, dst_reg, src_reg_a, src_reg_b);
+      return;
+    case ALU_SDIV:
+      emit_alu_rrr(e, MACHINE_DIV, dst_reg, src_reg_a, src_reg_b);
+      return;
+    case ALU_UDIV:
+      emit_alu_rrr(e, MACHINE_DIVU, dst_reg, src_reg_a, src_reg_b);
+      return;
+    case ALU_SMOD:
+      emit_alu_rrr(e, MACHINE_MOD, dst_reg, src_reg_a, src_reg_b);
+      return;
+    case ALU_UMOD:
+      emit_alu_rrr(e, MACHINE_MODU, dst_reg, src_reg_a, src_reg_b);
+      return;
     case ALU_LSL:
     case ALU_ASL:
       emit_alu_rrr(e, MACHINE_LSL, dst_reg, src_reg_a, src_reg_b);
@@ -780,9 +754,9 @@ static void emit_binary_reg_op(struct Emitter* e, enum ALUOp op, enum Reg dst_re
 }
 
 // Choose the machine instruction and immediate that compute `x <op> imm` in
-// one instruction. Returns false if op has no immediate form (multiply,
-// divide, modulo are builtin calls; ALU_MOV lowers to movi instead) or if imm
-// does not fit the chosen instruction's encoding.
+// one instruction. Returns false if op has no immediate form (divide and
+// modulo take registers only; ALU_MOV lowers to movi instead) or if imm does
+// not fit the chosen instruction's encoding.
 static bool binary_imm_form(enum ALUOp op, int imm, enum MachineInstrType* type, int* encoded_imm) {
   *encoded_imm = imm;
   switch (op) {
@@ -804,11 +778,11 @@ static bool binary_imm_form(enum ALUOp op, int imm, enum MachineInstrType* type,
     case ALU_ASL: *type = MACHINE_LSL; break;
     case ALU_LSR: *type = MACHINE_LSR; break;
     case ALU_ASR: *type = MACHINE_ASR; break;
-    case ALU_MOV:
     case ALU_SMUL:
+    case ALU_UMUL: *type = MACHINE_MUL; break;
+    case ALU_MOV:
     case ALU_SDIV:
     case ALU_SMOD:
-    case ALU_UMUL:
     case ALU_UDIV:
     case ALU_UMOD:
       return false;

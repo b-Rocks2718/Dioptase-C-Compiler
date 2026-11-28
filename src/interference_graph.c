@@ -265,8 +265,8 @@ void destroy_interference_graph(struct InterferenceGraph* ig) {
 #define MAX_INSTR_USES (2 * ASM_MAX_OPERAND_SLOTS + ABI_ARG_REGS)
 
 // Bound on the nodes one instruction writes: a call clobbers every
-// caller-saved allocatable register (a builtin fewer), and an instruction
-// also writes its own destination.
+// caller-saved allocatable register, and an instruction also writes its own
+// destination.
 #define MAX_INSTR_DEFS (NUM_ALLOCATABLE_REGS + 1)
 
 // The interference nodes one instruction reads (uses) and writes (defs),
@@ -277,12 +277,8 @@ struct InstrEffect {
   size_t defs[MAX_INSTR_DEFS];
   size_t num_defs;
   // defs[0..num_explicit_defs) are the instruction's own written operand; the
-  // rest are registers a call or builtin clobbers.
+  // rest are registers a call clobbers.
   size_t num_explicit_defs;
-  // For a builtin Binary, its destination node: codegen writes it after the
-  // builtin returns, so it never overlaps the clobbered registers. NO_NODE
-  // otherwise.
-  size_t builtin_dst;
   // For a Mov, its source node: a register-to-register copy does not make its
   // source and destination interfere, which lets them share a register.
   // NO_NODE for every other instruction.
@@ -339,10 +335,6 @@ static void add_arg_reg_uses(struct InterferenceGraph* ig, struct InstrEffect* e
 // Last register an ordinary callee may overwrite: r1-r19 are caller-saved.
 static const enum Reg kLastCallerSavedReg = R19;
 
-// Last register an arithmetic helper (smul, sdiv, ...) may overwrite: the
-// helpers may modify only r1-r8 ("Arithmetic Helper Routines", docs/abi.md).
-static const enum Reg kLastHelperClobberedReg = R8;
-
 // Write every allocatable register from r1 through last_clobbered: the callee
 // may overwrite them, so nothing live across the call can occupy one.
 static void add_clobber_defs(struct InstrEffect* eff, enum Reg last_clobbered) {
@@ -359,15 +351,11 @@ static void add_clobber_defs(struct InstrEffect* eff, enum Reg last_clobbered) {
 // - Call/IndirectCall: read the argument registers, clobber caller-saved ones.
 // - TailCall/TailCallIndirect: read the argument registers; nothing in this
 //   function runs afterwards, so their clobbers do not matter.
-// - Binary ops lowered to builtins (multiply, divide, modulo): clobber only
-//   r1-r8, the helpers' narrower contract (docs/abi.md); codegen passes the
-//   operands in r1/r2 itself, after reading them.
 // - Ret: read the registers holding the function's return value.
 static void compute_instr_effect(struct InterferenceGraph* ig, const struct AsmFunc* func,
                                  struct AsmInstr* instr, struct InstrEffect* eff) {
   eff->num_uses = 0;
   eff->num_defs = 0;
-  eff->builtin_dst = NO_NODE;
   eff->move_src = NO_NODE;
 
   struct OperandSlots slots = asm_operand_slots(instr);
@@ -412,12 +400,6 @@ static void compute_instr_effect(struct InterferenceGraph* ig, const struct AsmF
       add_arg_reg_uses(ig, eff, instr->instr.asm_tail_call_indirect.num_reg_args,
                        "TailCallIndirect");
       break;
-    case ASM_BINARY:
-      if (alu_op_needs_builtin_call(instr->instr.asm_binary.alu_op)) {
-        eff->builtin_dst = operand_node_id(ig, instr->instr.asm_binary.dst);
-        add_clobber_defs(eff, kLastHelperClobberedReg);
-      }
-      break;
     case ASM_RET:
       add_arg_reg_uses(ig, eff, func->num_return_regs, "Ret");
       break;
@@ -443,14 +425,14 @@ static void interfere_with_live(struct InterferenceGraph* ig, size_t node, struc
 // Step live backward over one instruction: on entry it holds what is live
 // after instr, on return what is live before it. With add_edges, first record
 // that each node instr writes interferes with everything live after it, except
-// a Mov's destination with its source and a builtin's clobbers with its result.
+// a Mov's destination with its source.
 static void step_backward(struct InterferenceGraph* ig, const struct AsmFunc* func,
                           struct AsmInstr* instr, struct Bitset live, bool add_edges) {
   struct InstrEffect eff;
   compute_instr_effect(ig, func, instr, &eff);
   if (add_edges) {
     for (size_t i = 0; i < eff.num_defs; i++) {
-      size_t skip = i < eff.num_explicit_defs ? eff.move_src : eff.builtin_dst;
+      size_t skip = i < eff.num_explicit_defs ? eff.move_src : NO_NODE;
       interfere_with_live(ig, eff.defs[i], live, skip);
     }
   }

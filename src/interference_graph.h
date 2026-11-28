@@ -72,7 +72,7 @@ struct InterferenceGraph {
 // Build func's interference graph: a node per allocatable register and per
 // register-candidate pseudo, with an edge wherever two of them are live at
 // once (from a backward liveness analysis over func's ASM CFG, including the
-// registers calls, builtins, and returns implicitly read and clobber).
+// registers calls and returns implicitly read and clobber).
 struct InterferenceGraph* build_interference_graph(struct AsmFunc* func);
 
 // Release the graph's storage, including ig itself.

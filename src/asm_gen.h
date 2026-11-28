@@ -559,12 +559,6 @@ void destroy_pseudo_map(struct PseudoMap* hmap);
 // prog is the ASM program to print (may be NULL).
 void print_asm_prog(const struct AsmProg* prog);
 
-// Return true if codegen lowers op to a call to a runtime builtin (smul, sdiv,
-// umod, ...) because Dioptase has no single instruction for it. Such a Binary
-// clobbers r1-r8, the helpers' narrower contract ("Arithmetic Helper
-// Routines", docs/abi.md).
-bool alu_op_needs_builtin_call(enum ALUOp op);
-
 // Print a single ASM instruction, indented by tabs levels.
 void print_asm_instr(const struct AsmInstr* instr, unsigned tabs);
 

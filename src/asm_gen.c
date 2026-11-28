@@ -312,11 +312,22 @@ static struct AsmInstr* asm_adjust_sp(enum ALUOp op, int bytes) {
 // extraction in the signed divide/modulo sequences are relative to it.
 #define REG_BITS 32
 
-// Most nonzero signed digits a multiply by a constant may expand to. Each
-// costs at most one shift and one add or subtract, so four digits (at most
-// seven ALU instructions) still beat a call to the smul/umul builtin, which
-// runs tens of instructions and also makes the function non-leaf.
-#define MAX_MUL_TERMS 4
+// Most nonzero signed digits a multiply by a constant may expand to. Only
+// constants outside the `mul` immediate range are expanded; for those the
+// alternative is loading the constant (`lui` + `add`) and one `mul`, three
+// instructions with a multi-cycle multiply at the end. Two digits cost at
+// most two shifts and one add or subtract, which is no longer and uses only
+// single-cycle instructions; three digits would be five instructions.
+#define MAX_MUL_TERMS 2
+
+// Width of the signed immediate of `mul rA, rB, i` (docs/ISA.md, "ALU
+// immediate instructions"). Must agree with is_encodable_imm in codegen.c.
+#define MUL_IMM_BITS 12
+
+// Return whether imm fits the signed immediate of `mul rA, rB, i`.
+static bool fits_mul_imm(int imm) {
+  return imm >= -(1 << (MUL_IMM_BITS - 1)) && imm < (1 << (MUL_IMM_BITS - 1));
+}
 
 // Write `c` in non-adjacent form (NAF): signed binary digits d_i in
 // {-1, 0, +1}, no two adjacent ones nonzero, with c = sum d_i * 2^i. NAF has
@@ -354,10 +365,10 @@ static int naf_terms(unsigned c, int shifts[MAX_MUL_TERMS], int signs[MAX_MUL_TE
 // Lower `dst = src1 * imm` for a positive literal that is not a power of two
 // to shifts and adds/subtracts of src1, one per NAF digit of imm. The leading
 // digit of a positive number is +1, so the sum starts from it. The low 32
-// bits of a product do not depend on signedness, so this serves smul and umul
-// alike. dst may alias src1, so partial sums live in temps and only the last
-// instruction writes dst. Returns NULL when imm has more than MAX_MUL_TERMS
-// digits; the caller then emits the builtin call.
+// bits of a product do not depend on signedness, so this serves signed and
+// unsigned multiplies alike. dst may alias src1, so partial sums live in
+// temps and only the last instruction writes dst. Returns NULL when imm has
+// more than MAX_MUL_TERMS digits; the caller then emits a `mul`.
 static struct AsmInstr* multiply_by_constant(struct Slice* func_name, struct Operand* dst,
                                              struct Operand* src1, int imm) {
   int shifts[MAX_MUL_TERMS];
@@ -384,13 +395,16 @@ static struct AsmInstr* multiply_by_constant(struct Slice* func_name, struct Ope
 
 // Lower `dst = src1 <op> src2` to shifts and masks when op is a multiply,
 // divide, or modulo and the (right) operand is a positive power-of-two
-// literal, and a multiply by any other positive literal with few NAF digits
-// to shifts and adds (multiply_by_constant). Returns NULL if no pattern
-// applies, in which case the caller emits a plain ASM_BINARY (which codegen
-// turns into a builtin call).
-// Doing this here, before liveness and register allocation, keeps these
-// operations from being treated as calls that clobber r1-r8 and make the
-// function non-leaf. See alu_op_needs_builtin_call.
+// literal, and a multiply by a positive literal too large for the `mul`
+// immediate but with few NAF digits to shifts and adds
+// (multiply_by_constant). Returns NULL if no pattern applies, in which case
+// the caller emits a plain ASM_BINARY (one `mul`, `div`, or `mod`
+// instruction).
+//
+// Power-of-two divides and modulos stay shifts even though `div` and `mod`
+// would be fewer instructions for the signed forms: hardware division is
+// iterative (docs/ISA.md, "Timing"), tens of cycles against four or five
+// single-cycle instructions here.
 //
 // Signed divide and modulo must truncate toward zero like C, so a bare `asr`
 // or `and` (which round toward negative infinity) is wrong for negative
@@ -412,7 +426,8 @@ static struct AsmInstr* strength_reduce_binary(struct Slice* func_name, enum ALU
   }
   int imm = src2->op.lit.value;
   if (commutes && imm > 0 && !is_power_of_two((size_t)imm)) {
-    return multiply_by_constant(func_name, dst, src1, imm);
+    // One `mul rA, rB, imm` when the constant fits its immediate.
+    return fits_mul_imm(imm) ? NULL : multiply_by_constant(func_name, dst, src1, imm);
   }
   if (imm <= 0 || !is_power_of_two((size_t)imm)) {
     return NULL;
@@ -1008,37 +1023,8 @@ static bool func_returns_in_memory(struct Slice* func_name) {
   return return_in_memory;
 }
 
-// Return true if codegen lowers op to a call to a runtime builtin (smul, sdiv,
-// umod, ...) because Dioptase has no single instruction for it. Must
-// agree with emit_binary_op in codegen.c.
-bool alu_op_needs_builtin_call(enum ALUOp op) {
-  switch (op) {
-    case ALU_SMUL:
-    case ALU_SDIV:
-    case ALU_SMOD:
-    case ALU_UMUL:
-    case ALU_UDIV:
-    case ALU_UMOD:
-      return true;
-    case ALU_ADD:
-    case ALU_SUB:
-    case ALU_AND:
-    case ALU_OR:
-    case ALU_XOR:
-    case ALU_MOV:
-    case ALU_LSL:
-    case ALU_LSR:
-    case ALU_ASL:
-    case ALU_ASR:
-      return false;
-  }
-  // Unknown ops are reported by codegen; assume a call so callers stay conservative.
-  return true;
-}
-
 // Return true if the asm body contains any instruction that codegen lowers to a
-// `call`: explicit calls, tail calls (which may be demoted to calls), and ALU
-// ops implemented by builtins (multiply, divide, modulo).
+// `call`: explicit calls and tail calls (which may be demoted to calls).
 static bool asm_body_makes_calls(const struct AsmInstr* body) {
   for (const struct AsmInstr* instr = body; instr != NULL; instr = instr->next) {
     switch (instr->type) {
@@ -1047,11 +1033,6 @@ static bool asm_body_makes_calls(const struct AsmInstr* body) {
       case ASM_TAIL_CALL:
       case ASM_TAIL_CALL_INDIRECT:
         return true;
-      case ASM_BINARY:
-        if (alu_op_needs_builtin_call(instr->instr.asm_binary.alu_op)) {
-          return true;
-        }
-        break;
       default:
         break;
     }
