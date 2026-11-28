@@ -2723,16 +2723,23 @@ static struct TACInstrList lower_subscript_expr(struct Slice* func_name, struct 
   // Binary Mul offset = index * sizeof(T)   (Binary Shl by log2 when sizeof(T)
   //                                          is a power of two)
   // Binary Add addr = base_ptr + offset
+  //
+  // The offset is computed in the index expression's type, which typechecking
+  // converted to int. The lowered value can still carry a narrower type: a
+  // widening cast of an unsigned value is elided because the value is already
+  // zero-extended, so index_val->type may be unsigned char or unsigned short.
+  // Scaling in that type would truncate the offset.
   struct Type* ref_type = expr->value_type;
   size_t scale = get_type_size(ref_type);
-  struct Val* offset = make_temp(func_name, index_val->type);
+  struct Type* index_type = sub_expr->index->value_type;
+  struct Val* offset = make_temp(func_name, index_type);
 
   if (is_power_of_two(scale)) {
     unsigned log_scale = log2_size(scale);
-    struct TACInstr* shl_instr = tac_binary_of(binop_to_aluop(BIT_SHL, index_val->type), offset, index_val, tac_make_const((uint64_t)log_scale, index_val->type));
+    struct TACInstr* shl_instr = tac_binary_of(binop_to_aluop(BIT_SHL, index_type), offset, index_val, tac_make_const((uint64_t)log_scale, index_type));
     tac_emit(&instrs, shl_instr);
   } else {
-    struct TACInstr* mul_instr = tac_binary_of(binop_to_aluop(MUL_OP, index_val->type), offset, index_val, tac_make_const((uint64_t)scale, index_val->type));
+    struct TACInstr* mul_instr = tac_binary_of(binop_to_aluop(MUL_OP, index_type), offset, index_val, tac_make_const((uint64_t)scale, index_type));
     tac_emit(&instrs, mul_instr);
   }
 
