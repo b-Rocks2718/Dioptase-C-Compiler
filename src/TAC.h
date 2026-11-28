@@ -162,7 +162,30 @@ enum ALUOp {
   ALU_ASL,
   ALU_ASR,
   ALU_MOV, // ignore first arg, copy second arg to dst
+  // Comparisons as values: dst = (src1 <cond> src2) ? 1 : 0. There is one op
+  // per TACCondition, in the same order (see alu_set_op), so the signedness
+  // of the comparison is part of the op, as it is for a conditional jump.
+  ALU_SET_E,
+  ALU_SET_NE,
+  ALU_SET_G,
+  ALU_SET_GE,
+  ALU_SET_L,
+  ALU_SET_LE,
+  ALU_SET_A,
+  ALU_SET_AE,
+  ALU_SET_B,
+  ALU_SET_BE,
 };
+
+// Return whether op is one of the ALU_SET_* comparison ops.
+bool alu_op_is_set(enum ALUOp op);
+
+// The comparison op that yields 1 exactly when a conditional jump on cond
+// would be taken.
+enum ALUOp alu_set_op(enum TACCondition cond);
+
+// The condition an ALU_SET_* op tests. op must satisfy alu_op_is_set.
+enum TACCondition alu_set_condition(enum ALUOp op);
 
 // Store ALU operation and its destination/source operands.
 struct TACBinary {

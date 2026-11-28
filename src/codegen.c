@@ -409,6 +409,24 @@ static enum MachineInstrType cond_branch_op(const struct Emitter* e, enum TACCon
   return MACHINE_BR;
 }
 
+// Select the set<cc> that writes 1 when a preceding cmp satisfies cond.
+static enum MachineInstrType cond_set_op(const struct Emitter* e, enum TACCondition cond) {
+  switch (cond) {
+    case CondE:  return MACHINE_SETZ;
+    case CondNE: return MACHINE_SETNZ;
+    case CondG:  return MACHINE_SETG;
+    case CondGE: return MACHINE_SETGE;
+    case CondL:  return MACHINE_SETL;
+    case CondLE: return MACHINE_SETLE;
+    case CondA:  return MACHINE_SETA;
+    case CondAE: return MACHINE_SETAE;
+    case CondB:  return MACHINE_SETB;
+    case CondBE: return MACHINE_SETBE;
+  }
+  codegen_errorf(e, "unknown condition %d; expected TAC CondE..CondBE", (int)cond);
+  return MACHINE_SETZ;
+}
+
 // ---------------------------------------------------------------------------
 // Operand access
 // ---------------------------------------------------------------------------
@@ -473,7 +491,8 @@ static void emit_store_base(struct Emitter* e, enum MachineInstrType type, enum 
 // Make opr's value available in a register and return that register. A Reg
 // operand already is one: its own register is returned and nothing is
 // emitted, so callers that need the value in dst_reg specifically must move
-// it themselves. Every other operand is loaded into dst_reg. keep_reg names a
+// it themselves. A literal zero is likewise read from r0, which is hardwired
+// to zero. Every other operand is loaded into dst_reg. keep_reg names a
 // scratch register holding a live value that must survive (R0 if none); a
 // Memory operand with a far offset needs an address temporary, the scratch
 // register other than keep_reg. Data operands are a single PC-relative load
@@ -484,6 +503,9 @@ static enum Reg load_operand(struct Emitter* e, const struct Operand* opr,
     case OPERAND_REG:
       return opr->op.reg.reg;
     case OPERAND_LIT:
+      if (opr->op.lit.value == 0) {
+        return R0;
+      }
       emit_movi_imm(e, dst_reg, opr->op.lit.value);
       return dst_reg;
     case OPERAND_MEMORY:
@@ -642,11 +664,11 @@ static void lower_mov(struct Emitter* e, const struct AsmMov* mov) {
     return;
   }
 
-  // Neither side is a register: stage the value through scratch A. Address
-  // bases are never scratch registers, so loading the value cannot clobber
-  // the destination's base, and storing it borrows scratch B if needed.
-  load_operand(e, src, kScratchRegA, R0);
-  store_operand(e, dst, kScratchRegA);
+  // Neither side is a register: stage the value through scratch A (a literal
+  // zero is stored straight from r0). Address bases are never scratch
+  // registers, so loading the value cannot clobber the destination's base,
+  // and storing it borrows scratch B if needed.
+  store_operand(e, dst, load_operand(e, src, kScratchRegA, R0));
 }
 
 // Compute the address of a Memory or Data operand into a register or a word slot.
@@ -748,6 +770,20 @@ static void emit_binary_reg_op(struct Emitter* e, enum ALUOp op, enum Reg dst_re
     case ALU_ASR:
       emit_alu_rrr(e, MACHINE_ASR, dst_reg, src_reg_a, src_reg_b);
       return;
+    case ALU_SET_E:
+    case ALU_SET_NE:
+    case ALU_SET_G:
+    case ALU_SET_GE:
+    case ALU_SET_L:
+    case ALU_SET_LE:
+    case ALU_SET_A:
+    case ALU_SET_AE:
+    case ALU_SET_B:
+    case ALU_SET_BE:
+      // set<cc> does not read its register, so dst_reg may be a source.
+      emit_reg2(e, MACHINE_CMP, src_reg_a, src_reg_b);
+      emit_reg1(e, cond_set_op(e, alu_set_condition(op)), dst_reg);
+      return;
     default:
       codegen_errorf(e, "unknown ALU op %d; expected a defined ALU_* variant", (int)op);
   }
@@ -785,6 +821,18 @@ static bool binary_imm_form(enum ALUOp op, int imm, enum MachineInstrType* type,
     case ALU_SMOD:
     case ALU_UDIV:
     case ALU_UMOD:
+    // `cmp rA, imm` computes imm - rA, the reverse of the comparison, so the
+    // comparison ops take their right operand in a register.
+    case ALU_SET_E:
+    case ALU_SET_NE:
+    case ALU_SET_G:
+    case ALU_SET_GE:
+    case ALU_SET_L:
+    case ALU_SET_LE:
+    case ALU_SET_A:
+    case ALU_SET_AE:
+    case ALU_SET_B:
+    case ALU_SET_BE:
       return false;
   }
   return is_encodable_imm(*type, *encoded_imm);

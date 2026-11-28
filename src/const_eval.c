@@ -104,6 +104,18 @@ enum ConstEvalStatus const_eval_alu(enum ALUOp op,
   if (right_type == NULL) {
     right_type = result_type;
   }
+  if (alu_op_is_set(op)) {
+    // A comparison is evaluated in its operands' types, exactly as the
+    // conditional jump on the same condition would be; only the 0/1 result
+    // has result_type.
+    bool holds;
+    enum ConstEvalStatus status =
+        const_eval_condition(alu_set_condition(op), left, left_type, right, right_type, &holds);
+    if (status != CONST_EVAL_OK) {
+      return status;
+    }
+    return const_normalize(holds ? 1 : 0, result_type, out) ? CONST_EVAL_OK : CONST_EVAL_UNSUPPORTED;
+  }
   size_t result_bits;
   size_t left_bits;
   size_t right_bits;

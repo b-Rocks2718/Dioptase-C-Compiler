@@ -328,6 +328,18 @@ static struct TACInstr* tac_copy_of(enum TACInstrType kind, struct Val* dst, str
   return instr;
 }
 
+bool alu_op_is_set(enum ALUOp op) {
+  return op >= ALU_SET_E && op <= ALU_SET_BE;
+}
+
+enum ALUOp alu_set_op(enum TACCondition cond) {
+  return (enum ALUOp)(ALU_SET_E + (cond - CondE));
+}
+
+enum TACCondition alu_set_condition(enum ALUOp op) {
+  return (enum TACCondition)(CondE + (op - ALU_SET_E));
+}
+
 static struct TACInstr* tac_binary_of(enum ALUOp op, struct Val* dst,
                                       struct Val* src1, struct Val* src2) {
   struct TACInstr* instr = tac_instr_create(TACBINARY);
@@ -1748,34 +1760,20 @@ struct TACInstrList relational_to_TAC(struct Slice* func_name,
   struct TACInstrList right_instrs = expr_to_TAC_convert(func_name, right, right_val);
 
   struct Val* dst = make_temp(func_name, expr->value_type);
-  struct Slice* end_label = tac_make_label(func_name, "end");
 
   struct TACInstrList instrs = tac_instr_list(NULL);
 
   // AST:
   // (left op right) relational
   // TAC:
-  // Copy dst, 1
   // <left>
   // <right>
-  // CondJump <cond> left, right, end
-  // Copy dst, 0
-  // Label end
-  struct TACInstr* init_copy = tac_copy_of(TACCOPY, dst, tac_make_const(1, tac_builtin_type(INT_TYPE)));
-  tac_emit(&instrs, init_copy);
-
+  // Binary Set<cond> dst, left, right
   concat_TAC_instrs(&instrs, left_instrs);
   concat_TAC_instrs(&instrs, right_instrs);
 
-  struct TACInstr* cond_jump_instr = tac_cond_jump_of(relation_to_cond(op, left->value_type), left_val, right_val, end_label);
-
-  struct TACInstr* clear_copy = tac_copy_of(TACCOPY, dst, tac_make_const(0, tac_builtin_type(INT_TYPE)));
-
-  struct TACInstr* end_label_instr = tac_label_at(end_label);
-
-  tac_emit(&instrs, cond_jump_instr);
-  tac_emit(&instrs, clear_copy);
-  tac_emit(&instrs, end_label_instr);
+  enum TACCondition cond = relation_to_cond(op, left->value_type);
+  tac_emit(&instrs, tac_binary_of(alu_set_op(cond), dst, left_val, right_val));
 
   result->type = PLAIN_OPERAND;
   result->val = dst;
@@ -2000,8 +1998,7 @@ static struct TACInstrList lower_binary_expr(struct Slice* func_name, struct Exp
     // <left>
     // CondJump <cond> left, 0, end
     // <right>
-    // CondJump <cond> right, 0, end
-    // Copy dst, <final>
+    // Binary SetNE dst, right, 0
     // Label end
     // Default result matches the short-circuit outcome before evaluating RHS.
     struct TACInstr* init_copy = tac_copy_of(TACCOPY, dst, tac_make_const(op != BOOL_AND, tac_builtin_type(INT_TYPE)));
@@ -2014,15 +2011,11 @@ static struct TACInstrList lower_binary_expr(struct Slice* func_name, struct Exp
     tac_emit(&instrs, jump_left);
     concat_TAC_instrs(&instrs, right_instrs);
 
-    struct TACInstr* jump_right = tac_cond_jump_of((op == BOOL_AND) ? CondE : CondNE, right_val, tac_make_const(0, right_val->type), end_label);
-
-    tac_emit(&instrs, jump_right);
-
-    struct TACInstr* final_copy = tac_copy_of(TACCOPY, dst, tac_make_const(op == BOOL_AND, tac_builtin_type(INT_TYPE)));
+    // Once the left side has not decided it, the result is whether the right
+    // side is nonzero, for && and || alike.
+    tac_emit(&instrs, tac_binary_of(ALU_SET_NE, dst, right_val, tac_make_const(0, right_val->type)));
 
     struct TACInstr* end_label_instr = tac_label_at(end_label);
-
-    tac_emit(&instrs, final_copy);
     tac_emit(&instrs, end_label_instr);
 
     result->type = PLAIN_OPERAND;
@@ -2368,10 +2361,6 @@ static struct TACInstrList lower_conditional_expr(struct Slice* func_name, struc
 
   struct TACInstrList instrs = tac_instr_list(NULL);
 
-  struct Val* cond_val = (struct Val*)arena_alloc(sizeof(struct Val));
-  struct TACInstrList cond_instrs = expr_to_TAC_convert(func_name, cond_expr->condition, cond_val);
-  concat_TAC_instrs(&instrs, cond_instrs);
-
   struct Val* left_val = (struct Val*)arena_alloc(sizeof(struct Val));
   struct TACInstrList left_instrs = expr_to_TAC_convert(func_name, cond_expr->left, left_val);
 
@@ -2385,8 +2374,7 @@ static struct TACInstrList lower_conditional_expr(struct Slice* func_name, struc
   // AST:
   // cond ? left : right
   // TAC:
-  // <cond>
-  // CondJump CondE cond, 0, else
+  // <cond, jumping to else when it is false>
   // <left>
   // Copy dst, left (if not void)
   // Jump end
@@ -2395,8 +2383,9 @@ static struct TACInstrList lower_conditional_expr(struct Slice* func_name, struc
   // Copy dst, right (if not void)
   // Label end
 
-  struct TACInstr* cond_jump_instr = tac_cond_jump_of(CondE, cond_val, tac_make_const(0, cond_val->type), else_label);
-  tac_emit(&instrs, cond_jump_instr);
+  // Branch on the condition directly, as an `if` does, instead of
+  // materializing it as 0 or 1 and testing that.
+  concat_TAC_instrs(&instrs, cond_to_TAC(func_name, cond_expr->condition, else_label, true));
 
   concat_TAC_instrs(&instrs, left_instrs);
 
@@ -2463,31 +2452,16 @@ static struct TACInstrList lower_unary_expr(struct Slice* func_name, struct Expr
     struct TACInstrList src_instrs = expr_to_TAC_convert(func_name, unary_expr->expr, src_val);
 
     struct Val* dst = make_temp(func_name, expr->value_type);
-    struct Slice* end_label = tac_make_label(func_name, "end");
 
     struct TACInstrList instrs = tac_instr_list(NULL);
 
     // AST:
     // !expr
     // TAC:
-    // Copy dst, 1
     // <expr>
-    // CondJump CondE src, 0, end
-    // Copy dst, 0
-    // Label end
-    struct TACInstr* init_copy = tac_copy_of(TACCOPY, dst, tac_make_const(1, tac_builtin_type(INT_TYPE)));
-    tac_emit(&instrs, init_copy);
+    // Binary SetE dst, src, 0
     concat_TAC_instrs(&instrs, src_instrs);
-
-    struct TACInstr* cond_jump_instr = tac_cond_jump_of(CondE, src_val, tac_make_const(0, src_val->type), end_label);
-
-    struct TACInstr* clear_copy = tac_copy_of(TACCOPY, dst, tac_make_const(0, tac_builtin_type(INT_TYPE)));
-
-    struct TACInstr* end_label_instr = tac_label_at(end_label);
-
-    tac_emit(&instrs, cond_jump_instr);
-    tac_emit(&instrs, clear_copy);
-    tac_emit(&instrs, end_label_instr);
+    tac_emit(&instrs, tac_binary_of(ALU_SET_E, dst, src_val, tac_make_const(0, src_val->type)));
 
     result->type = PLAIN_OPERAND;
     result->val = dst;
