@@ -29,6 +29,14 @@ struct Type kVoidType = { .type = VOID_TYPE };
 
 static bool typecheck_had_error;
 
+// Apply the integer promotions to the integer operand of pointer arithmetic
+// (C11 6.5.6p8 scales the promoted value by the pointee size). Without the
+// cast, TAC lowering would scale the offset in the operand's own type, so a
+// char or short offset whose scaled value does not fit that type would wrap.
+static void promote_pointer_offset(struct Expr** offset) {
+  convert_expr_type(offset, promote_integer_type(unqualify_type((*offset)->value_type)));
+}
+
 // Identify compound assignment operators.
 // Returns true for +=, -=, etc.
 static bool is_compound_assign_op(enum BinOp op) {
@@ -1680,6 +1688,7 @@ bool typecheck_expr(struct Expr* expr) {
                           "type and an integer operand");
             return false;
           }
+          promote_pointer_offset(&bin_expr->right);
           expr->value_type = left_type;
           return true;
         }
@@ -1768,6 +1777,7 @@ bool typecheck_expr(struct Expr* expr) {
           return true;
         } else if ((is_arithmetic_type(left_type) && is_pointer_to_complete_type(right_type)) ||
                    (is_pointer_to_complete_type(left_type) && is_arithmetic_type(right_type))) {
+          promote_pointer_offset(is_pointer_type(left_type) ? &bin_expr->right : &bin_expr->left);
           expr->value_type = unqualify_type(is_pointer_type(left_type) ? left_type : right_type);
           return true;
         } else {
@@ -1784,6 +1794,7 @@ bool typecheck_expr(struct Expr* expr) {
           return true;
         } else if (is_pointer_to_complete_type(left_type) && is_arithmetic_type(right_type)) {
           // Pointer minus integer yields a pointer.
+          promote_pointer_offset(&bin_expr->right);
           expr->value_type = unqualify_type(left_type);
           return true;
         } else {
