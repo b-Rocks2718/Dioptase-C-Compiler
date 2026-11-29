@@ -403,7 +403,7 @@ static struct AsmInstr* multiply_by_constant(struct Slice* func_name, struct Ope
 //
 // Power-of-two divides and modulos stay shifts even though `div` and `mod`
 // would be fewer instructions for the signed forms: hardware division is
-// iterative (docs/ISA.md, "Timing"), tens of cycles against four or five
+// iterative (docs/ISA.md, "Instruction timing"), tens of cycles against four or five
 // single-cycle instructions here.
 //
 // Signed divide and modulo must truncate toward zero like C, so a bare `asr`
