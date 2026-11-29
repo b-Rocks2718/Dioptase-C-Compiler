@@ -255,6 +255,21 @@ static void print_asm_alu_op(enum ALUOp op) {
     case ALU_SET_BE:
       printf("SetBEOp");
       break;
+    case ALU_MULH:
+      printf("MulhOp");
+      break;
+    case ALU_MULHU:
+      printf("MulhuOp");
+      break;
+    case ALU_CLZ:
+      printf("ClzOp");
+      break;
+    case ALU_CTZ:
+      printf("CtzOp");
+      break;
+    case ALU_POPCOUNT:
+      printf("PopcountOp");
+      break;
     default:
       printf("ALUOp?");
       break;

@@ -1,3 +1,4 @@
+#include "builtins.h"
 #include "typechecking.h"
 #include "arena.h"
 #include "source_location.h"
@@ -10,6 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+// Defined beside typecheck_args; the expression checker calls it first.
+static bool typecheck_builtin_call(struct Expr* call, const struct Builtin* builtin);
 
 // Implement typechecking and symbol table utilities.
 // Annotates expressions with types and validates declarations.
@@ -1952,6 +1956,10 @@ bool typecheck_expr(struct Expr* expr) {
         struct SymbolEntry* entry = symbol_table_get(global_symbol_table,
                                                      func_expr->expr.var_expr.name);
         if (entry == NULL) {
+          const struct Builtin* builtin = builtin_lookup(func_expr->expr.var_expr.name);
+          if (builtin != NULL) {
+            return typecheck_builtin_call(expr, builtin);
+          }
           type_error_at(expr->loc, "unknown function in function call");
           return false;
         }
@@ -2299,6 +2307,28 @@ bool typecheck_expr(struct Expr* expr) {
 
 // Typecheck a function call argument list.
 // Returns true on success; false on any type error.
+// Typecheck a call to a compiler builtin (builtins.h): each argument is
+// converted by assignment to int or unsigned int, as for a declared
+// parameter, and the call gets the builtin's result type. Identifier
+// resolution has already established that no declaration shadows the name.
+static bool typecheck_builtin_call(struct Expr* call, const struct Builtin* builtin) {
+  struct Type* param_type = builtin->unsigned_args ? &kUIntType : &kIntType;
+  size_t num_args = 0;
+  for (struct ArgList* arg = call->expr.fun_call_expr.args; arg != NULL; arg = arg->next) {
+    num_args++;
+    if (!typecheck_convert_expr(&arg->arg) || !convert_by_assignment(&arg->arg, param_type)) {
+      return false;
+    }
+  }
+  if (num_args != builtin->num_args) {
+    type_error_at(call->loc, "%s takes %zu argument%s, but the call passes %zu",
+                  builtin->name, builtin->num_args, builtin->num_args == 1 ? "" : "s", num_args);
+    return false;
+  }
+  call->value_type = builtin->unsigned_result ? &kUIntType : &kIntType;
+  return true;
+}
+
 bool typecheck_args(struct ArgList* args, struct ParamTypeList* types, struct Expr* call_site) {
   for (; args != NULL && types != NULL; args = args->next, types = types->next) {
     if (!typecheck_convert_expr(&args->arg)) {

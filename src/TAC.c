@@ -1,3 +1,4 @@
+#include "builtins.h"
 #include "TAC.h"
 #include "const_eval.h"
 #include "analysis.h"
@@ -13,6 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+
+// Defined with call_to_TAC; stmt_to_TAC needs it first to keep builtins out of
+// tail-call lowering.
+static const struct Builtin* call_builtin(const struct Expr* call);
 
 static int tac_temp_counter = 0;
 static int tac_label_counter = 0;
@@ -1208,7 +1213,8 @@ struct TACInstrList stmt_to_TAC(struct Slice* func_name, struct Statement* stmt)
       if (stmt->statement.ret_stmt.expr != NULL){
         // A tail jump cannot bypass cleanup handlers for active locals.
         if (tail_calls_enabled && active_cleanup_count == 0 &&
-            stmt->statement.ret_stmt.expr->type == FUNCTION_CALL) {
+            stmt->statement.ret_stmt.expr->type == FUNCTION_CALL &&
+            call_builtin(stmt->statement.ret_stmt.expr) == NULL) {
           return call_to_TAC(func_name, stmt->statement.ret_stmt.expr, NULL, true);
         }
 
@@ -1781,10 +1787,44 @@ struct TACInstrList relational_to_TAC(struct Slice* func_name,
   return instrs;
 }
 
+// The compiler builtin a call expression invokes, or NULL for an ordinary
+// call. A builtin's name has no symbol table entry; a function the program
+// declared under the same name does, and is called normally.
+static const struct Builtin* call_builtin(const struct Expr* call) {
+  const struct Expr* callee = call->expr.fun_call_expr.func;
+  if (callee->type != VAR ||
+      symbol_table_get(global_symbol_table, callee->expr.var_expr.name) != NULL) {
+    return NULL;
+  }
+  return builtin_lookup(callee->expr.var_expr.name);
+}
+
 struct TACInstrList call_to_TAC(struct Slice* func_name, struct Expr* expr, struct ExprResult* result, bool is_tail_call) {
   struct Val* args = NULL;
   size_t num_args = 0;
   struct TACInstrList arg_instrs = args_to_TAC(func_name, expr->expr.fun_call_expr.args, &args, &num_args);
+
+  const struct Builtin* builtin = call_builtin(expr);
+  if (builtin != NULL) {
+    // AST:
+    // __builtin_op(arg0[, arg1])
+    // TAC:
+    // <arg0>[, <arg1>]
+    // Binary <op> dst, arg0, arg1      (one-argument ops: dst, 0, arg0)
+    // Typechecking has checked the argument count. stmt_to_TAC never asks
+    // for a builtin as a tail call, since there is no call to jump to.
+    struct Val* value = make_temp(func_name, expr->value_type);
+    struct Val* src1 = builtin->num_args == 2 ? &args[0] : tac_make_const(0, args[0].type);
+    struct Val* src2 = builtin->num_args == 2 ? &args[1] : &args[0];
+    struct TACInstrList instrs = tac_instr_list(NULL);
+    concat_TAC_instrs(&instrs, arg_instrs);
+    tac_emit(&instrs, tac_binary_of(builtin->op, value, src1, src2));
+    if (result != NULL) {
+      result->type = PLAIN_OPERAND;
+      result->val = value;
+    }
+    return instrs;
+  }
 
   struct Val* dst = NULL;
   if (expr->value_type->type != VOID_TYPE && !is_tail_call) {

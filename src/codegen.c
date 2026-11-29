@@ -832,6 +832,22 @@ static void emit_binary_reg_op(struct Emitter* e, enum ALUOp op, enum Reg dst_re
       emit_reg2(e, MACHINE_CMP, src_reg_a, src_reg_b);
       emit_reg1(e, cond_set_op(e, alu_set_condition(op)), dst_reg);
       return;
+    case ALU_MULH:
+      emit_alu_rrr(e, MACHINE_MULH, dst_reg, src_reg_a, src_reg_b);
+      return;
+    case ALU_MULHU:
+      emit_alu_rrr(e, MACHINE_MULHU, dst_reg, src_reg_a, src_reg_b);
+      return;
+    // The bit counts read only their second operand.
+    case ALU_CLZ:
+      emit_reg2(e, MACHINE_CLZ, dst_reg, src_reg_b);
+      return;
+    case ALU_CTZ:
+      emit_reg2(e, MACHINE_CTZ, dst_reg, src_reg_b);
+      return;
+    case ALU_POPCOUNT:
+      emit_reg2(e, MACHINE_POPC, dst_reg, src_reg_b);
+      return;
     default:
       codegen_errorf(e, "unknown ALU op %d; expected a defined ALU_* variant", (int)op);
   }
@@ -881,6 +897,12 @@ static bool binary_imm_form(enum ALUOp op, int imm, enum MachineInstrType* type,
     case ALU_SET_AE:
     case ALU_SET_B:
     case ALU_SET_BE:
+    // The builtin ops have register forms only.
+    case ALU_MULH:
+    case ALU_MULHU:
+    case ALU_CLZ:
+    case ALU_CTZ:
+    case ALU_POPCOUNT:
       return false;
   }
   return is_encodable_imm(*type, *encoded_imm);

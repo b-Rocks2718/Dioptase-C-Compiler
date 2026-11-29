@@ -112,6 +112,22 @@ Limitations:
 - No variadic functions
 - No inline assembly
 
+### Builtins
+
+These functions need no declaration and compile to one instruction each. They reach instructions that no C operator maps to:
+
+```c
+int      __builtin_mulh(int a, int b);             // high 32 bits of the signed 64-bit product
+unsigned __builtin_mulhu(unsigned a, unsigned b);  // high 32 bits of the unsigned 64-bit product
+int      __builtin_clz(unsigned x);                // leading zero bits; 32 when x is 0
+int      __builtin_ctz(unsigned x);                // trailing zero bits; 32 when x is 0
+int      __builtin_popcount(unsigned x);           // number of 1 bits
+```
+
+Arguments are converted as for a declared parameter. A 16.16 fixed-point multiply, for example, is `(__builtin_mulh(a, b) << 16) | ((unsigned)(a * b) >> 16)`.
+
+`__builtin_clz`, `__builtin_ctz`, and `__builtin_popcount` have GCC's names and signatures, so code using them also builds with a host compiler; GCC leaves a zero argument to the first two undefined, while bcc returns 32. A builtin can only be called: it has no address. If a program declares its own function with one of these names, that function is called instead.
+
 ### Address reach limits
 
 Generated code reaches globals, functions, and branch targets with

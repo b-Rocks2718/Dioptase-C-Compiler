@@ -178,6 +178,14 @@ enum ALUOp {
   ALU_SET_AE,
   ALU_SET_B,
   ALU_SET_BE,
+  // Reached only through compiler builtins (builtins.h). The multiplies
+  // return the high 32 bits of the signed or unsigned 64-bit product; the
+  // bit counts ignore their first arg, like ALU_MOV.
+  ALU_MULH,
+  ALU_MULHU,
+  ALU_CLZ,
+  ALU_CTZ,
+  ALU_POPCOUNT,
 };
 
 // Return whether op is one of the ALU_SET_* comparison ops.

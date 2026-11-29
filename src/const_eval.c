@@ -198,6 +198,36 @@ enum ConstEvalStatus const_eval_alu(enum ALUOp op,
       case ALU_MOV:
         result = r;
         break;
+      // The builtin ops are defined on 32-bit operands (builtins.h).
+      case ALU_MULH:
+        result = (uint64_t)((signed_at_width(l, 32) * signed_at_width(r, 32)) >> 32);
+        break;
+      case ALU_MULHU:
+        result = ((l & low_mask(32)) * (r & low_mask(32))) >> 32;
+        break;
+      case ALU_CLZ: {
+        uint64_t x = r & low_mask(32);
+        result = 0;
+        for (uint64_t bit = UINT64_C(1) << 31; bit != 0 && (x & bit) == 0; bit >>= 1) {
+          result++;
+        }
+        break;
+      }
+      case ALU_CTZ: {
+        uint64_t x = r & low_mask(32);
+        result = 0;
+        for (uint64_t bit = 1; bit <= (UINT64_C(1) << 31) && (x & bit) == 0; bit <<= 1) {
+          result++;
+        }
+        break;
+      }
+      case ALU_POPCOUNT: {
+        result = 0;
+        for (uint64_t x = r & low_mask(32); x != 0; x >>= 1) {
+          result += x & 1;
+        }
+        break;
+      }
       default:
         return CONST_EVAL_UNSUPPORTED;
     }
