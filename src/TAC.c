@@ -3152,8 +3152,7 @@ struct TACInstrList reverse_instr_list(struct TACInstrList src) {
   return reversed;
 }
 
-// Return the complementary branch condition for a TAC comparison.
-static enum TACCondition invert_tac_condition(enum TACCondition condition) {
+enum TACCondition invert_tac_condition(enum TACCondition condition) {
   switch (condition) {
     case CondE: return CondNE;
     case CondNE: return CondE;

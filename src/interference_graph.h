@@ -69,6 +69,21 @@ struct InterferenceGraph {
   uint64_t* adjacency; // num_nodes rows of neighbors.word_count words
 };
 
+// Collect into pinned (an initialized index) the pseudos of instrs that must
+// stay in memory however they are used elsewhere in the body. This needs its
+// own pass because the deciding use can come after the pseudo's first
+// appearance.
+// - Address taken (GetAddress source): the pointer must refer to memory.
+// - Accessed as PseudoMem: aggregates are addressed by byte offset.
+// - The object of a volatile read or write: volatile objects keep their
+//   memory home so every access really reaches memory
+void collect_memory_pseudos(struct AsmInstr* instrs, struct SliceIndex* pinned);
+
+// Return true if opr is a pseudo that may be assigned a register: a 32 bit
+// scalar that has automatic storage and is not in pinned (from
+// collect_memory_pseudos over the same body).
+bool pseudo_is_allocatable(const struct Operand* opr, const struct SliceIndex* pinned);
+
 // Build func's interference graph: a node per allocatable register and per
 // register-candidate pseudo, with an edge wherever two of them are live at
 // once (from a backward liveness analysis over func's ASM CFG, including the

@@ -133,14 +133,7 @@ static void pin_pseudo(struct SliceIndex* pinned, const struct Operand* opr) {
   slice_index_add(pinned, name, NULL);
 }
 
-// Collect the pseudos that must stay in memory however they are used
-// elsewhere in the body. This needs its own pass because the deciding use can
-// come after the pseudo's first appearance.
-// - Address taken (GetAddress source): the pointer must refer to memory.
-// - Accessed as PseudoMem: aggregates are addressed by byte offset.
-// - The object of a volatile read or write: volatile objects keep their
-//   memory home so every access really reaches memory
-static void collect_memory_pseudos(struct AsmInstr* instrs, struct SliceIndex* pinned) {
+void collect_memory_pseudos(struct AsmInstr* instrs, struct SliceIndex* pinned) {
   for (struct AsmInstr* instr = instrs; instr != NULL; instr = instr->next) {
     struct OperandSlots slots = asm_operand_slots(instr);
     for (size_t i = 0; i < slots.count; i++) {
@@ -160,9 +153,7 @@ static void collect_memory_pseudos(struct AsmInstr* instrs, struct SliceIndex* p
   }
 }
 
-// Return true if opr is a pseudo that may be assigned a register: 
-// a 32 bit scalar that has automatic storage and is not pinned to memory.
-static bool pseudo_is_allocatable(const struct Operand* opr, const struct SliceIndex* pinned) {
+bool pseudo_is_allocatable(const struct Operand* opr, const struct SliceIndex* pinned) {
   if (opr == NULL || opr->type != OPERAND_PSEUDO) {
     return false;
   }

@@ -427,6 +427,24 @@ static enum MachineInstrType cond_set_op(const struct Emitter* e, enum TACCondit
   return MACHINE_SETZ;
 }
 
+// Select the cmov<cc> that moves when a preceding cmp satisfies cond.
+static enum MachineInstrType cond_cmov_op(const struct Emitter* e, enum TACCondition cond) {
+  switch (cond) {
+    case CondE:  return MACHINE_CMOVZ;
+    case CondNE: return MACHINE_CMOVNZ;
+    case CondG:  return MACHINE_CMOVG;
+    case CondGE: return MACHINE_CMOVGE;
+    case CondL:  return MACHINE_CMOVL;
+    case CondLE: return MACHINE_CMOVLE;
+    case CondA:  return MACHINE_CMOVA;
+    case CondAE: return MACHINE_CMOVAE;
+    case CondB:  return MACHINE_CMOVB;
+    case CondBE: return MACHINE_CMOVBE;
+  }
+  codegen_errorf(e, "unknown condition %d; expected TAC CondE..CondBE", (int)cond);
+  return MACHINE_CMOVZ;
+}
+
 // ---------------------------------------------------------------------------
 // Operand access
 // ---------------------------------------------------------------------------
@@ -717,6 +735,36 @@ static void lower_get_address(struct Emitter* e, const struct AsmGetAddress* ga)
 // fails to assemble (see README, "Address reach limits").
 static void lower_cond_jump(struct Emitter* e, const struct AsmCondJump* jump) {
   emit_target(e, cond_branch_op(e, jump->cond), jump->label, 0);
+}
+
+// Lower `if (cmp1 <cond> cmp2) dst = src`. When dst is in a register and src
+// is a register or zero, this is `cmp` + `cmov<cc>`: the compare operands are
+// loaded first, so nothing comes between the two and the flags survive.
+// Otherwise dst or src was spilled, and reaching a far frame slot would need
+// arithmetic that clobbers the flags, so the move is an ordinary Mov with a
+// branch around it to skip_label, which follows this instruction.
+static void lower_cmov(struct Emitter* e, const struct AsmCmov* cmov) {
+  const struct Operand* dst = cmov->dst;
+  const struct Operand* src = cmov->src;
+  if (dst == NULL || src == NULL || cmov->cmp1 == NULL || cmov->cmp2 == NULL ||
+      cmov->skip_label == NULL) {
+    codegen_errorf(e, "Cmov is missing an operand or its skip label; "
+                   "if-conversion must set cmp1, cmp2, dst, src, and skip_label");
+  }
+  enum Reg cmp_a = load_operand(e, cmov->cmp1, kScratchRegA, R0);
+  enum Reg cmp_b = load_operand(e, cmov->cmp2, kScratchRegB, cmp_a);
+  emit_reg2(e, MACHINE_CMP, cmp_a, cmp_b);
+
+  bool src_in_reg = src->type == OPERAND_REG ||
+                    (src->type == OPERAND_LIT && src->op.lit.value == 0);
+  if (dst->type == OPERAND_REG && src_in_reg) {
+    enum Reg src_reg = src->type == OPERAND_REG ? src->op.reg.reg : R0;
+    emit_reg2(e, cond_cmov_op(e, cmov->cond), dst->op.reg.reg, src_reg);
+    return;
+  }
+  emit_target(e, cond_branch_op(e, invert_tac_condition(cmov->cond)), cmov->skip_label, 0);
+  struct AsmMov mov = { .dst = cmov->dst, .src = cmov->src };
+  lower_mov(e, &mov);
 }
 
 // Emit an ALU operation on src_reg_a and src_reg_b with the result in dst_reg.
@@ -1087,6 +1135,9 @@ static void lower_instr(struct Emitter* e, struct AsmInstr* cur) {
     case ASM_STORE:
     case ASM_VOLATILE_STORE:
       lower_store(e, cur);
+      break;
+    case ASM_CMOV:
+      lower_cmov(e, &cur->instr.asm_cmov);
       break;
     case ASM_VOLATILE_READ:
     case ASM_VOLATILE_WRITE:

@@ -132,6 +132,9 @@ enum TACCondition {
   CondBE
 };
 
+// Return the condition that holds exactly when condition does not.
+enum TACCondition invert_tac_condition(enum TACCondition condition);
+
 // Store the optional return operand.
 struct TACReturn {
   struct Val* src;

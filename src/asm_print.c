@@ -406,6 +406,19 @@ void print_asm_instr(const struct AsmInstr* instr, unsigned tabs) {
       printf(", %zu", instr->instr.asm_trunc.size);
       printf("\n");
       break;
+    case ASM_CMOV:
+      printf("Cmov ");
+      print_asm_condition(instr->instr.asm_cmov.cond);
+      printf(" ");
+      print_operand(instr->instr.asm_cmov.cmp1);
+      printf(", ");
+      print_operand(instr->instr.asm_cmov.cmp2);
+      printf("; ");
+      print_operand(instr->instr.asm_cmov.dst);
+      printf(", ");
+      print_operand(instr->instr.asm_cmov.src);
+      printf("\n");
+      break;
     case ASM_EXTEND:
       printf("Extend ");
       print_operand(instr->instr.asm_extend.dst);

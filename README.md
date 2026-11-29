@@ -59,6 +59,7 @@ Optimizations are disabled by default. The following passes are currently implem
 -tail-call            tail-call optimization
 -inline               function inlining
 -reg-alloc            register allocation
+-if-convert           conditional moves for guarded copies and two-way selects; merges a jump over a jump
 ```
 
 `-opt` enables every optimization

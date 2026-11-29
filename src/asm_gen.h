@@ -177,6 +177,7 @@ enum AsmInstrType {
   ASM_BOUNDARY,
   ASM_TRUNC,
   ASM_EXTEND,
+  ASM_CMOV,
 };
 
 // Store source and destination operands for a move.
@@ -298,6 +299,23 @@ struct AsmExtend {
   size_t size;
 };
 
+// Compare and conditional move: if (cmp1 <cond> cmp2) dst = src; otherwise
+// dst keeps its value, so dst is read as well as written. The compare is part
+// of the instruction because the flags it sets must reach the cmov untouched,
+// and a separate Cmp would let the loads of spilled operands come in between.
+// Created by convert_ifs_to_cmov (if_convert.h), never by instruction
+// selection. skip_label is a label that immediately follows this instruction
+// (only line markers may sit between them); codegen branches to it when dst
+// or src did not get a register and the move has to be an ordinary Mov.
+struct AsmCmov {
+  enum TACCondition cond;
+  struct Operand* cmp1;
+  struct Operand* cmp2;
+  struct Operand* dst;
+  struct Operand* src;
+  struct Slice* skip_label;
+};
+
 // Select the concrete ASM instruction payload identified by AsmInstrType.
 union AsmInstrVariant {
   struct AsmMov asm_mov;
@@ -324,6 +342,7 @@ union AsmInstrVariant {
   struct AsmBoundary asm_boundary;
   struct AsmTrunc asm_trunc;
   struct AsmExtend asm_extend;
+  struct AsmCmov asm_cmov;
 };
 
 // Link one ASM instruction with the next instruction in its list.
@@ -510,8 +529,9 @@ struct OperandSlot {
   enum OperandRole role;
 };
 
-// Largest operand count of any ASM instruction (Binary: dst, src1, src2).
-#define ASM_MAX_OPERAND_SLOTS 3
+// Largest operand count of any ASM instruction (Cmov: dst as written, cmp1,
+// cmp2, dst as read, src).
+#define ASM_MAX_OPERAND_SLOTS 5
 
 // Every operand field of one ASM instruction.
 struct OperandSlots {
@@ -524,6 +544,8 @@ struct OperandSlots {
 // register allocation) derives from it. Order: the written operand first, then
 // the others in evaluation order. Store and VolatileStore have no written
 // operand: their `dst` is the address, a use listed after the stored value.
+// Cmov lists its `dst` field twice, as written and as read; a pass that
+// replaces operands through the slots must tolerate seeing a field again.
 // Instructions without operands (labels, jumps, calls, ret) have count 0.
 struct OperandSlots asm_operand_slots(struct AsmInstr* asm_instr);
 

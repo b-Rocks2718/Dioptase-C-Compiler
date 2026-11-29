@@ -1699,6 +1699,13 @@ struct OperandSlots asm_operand_slots(struct AsmInstr* asm_instr) {
       add_slot(&slots, &in->asm_extend.dst, OPERAND_DEF);
       add_slot(&slots, &in->asm_extend.src, OPERAND_USE);
       break;
+    case ASM_CMOV:
+      add_slot(&slots, &in->asm_cmov.dst, OPERAND_DEF);
+      add_slot(&slots, &in->asm_cmov.cmp1, OPERAND_USE);
+      add_slot(&slots, &in->asm_cmov.cmp2, OPERAND_USE);
+      add_slot(&slots, &in->asm_cmov.dst, OPERAND_USE);
+      add_slot(&slots, &in->asm_cmov.src, OPERAND_USE);
+      break;
     case ASM_CALL:
     case ASM_TAIL_CALL:
     case ASM_JUMP:
