@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/array_param_inner_no_size.c:2:15: array parameter 'rows' leaves out a size other than its first: only the outermost '[]' of a parameter may be empty
+Parse error at tests/parser_invalid/array_param_inner_no_size.c:2:23: unexpected token

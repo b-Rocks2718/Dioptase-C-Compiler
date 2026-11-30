@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/array_no_size_return.c:2:7: the return type of 'rows' has an array without a size: write the size in the brackets
+Parse error at tests/parser_invalid/array_no_size_return.c:2:19: unexpected token

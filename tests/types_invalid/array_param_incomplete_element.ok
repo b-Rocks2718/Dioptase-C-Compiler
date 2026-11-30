@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/array_param_incomplete_element.c:4:23: invalid type specifier for function parameter items
