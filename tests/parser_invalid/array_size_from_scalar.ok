@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/array_size_from_scalar.c:2:16: cannot take the size of array 'values' from this initializer: expected a brace-enclosed list or, for a char array, a string literal
+Parse error at tests/parser_invalid/array_size_from_scalar.c:2:16: unexpected token

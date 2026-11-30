@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/array_pointer_no_size.c:2:7: the type of 'row' refers to an array without a size, as a pointer to 'T[]' does: only an initialized array may leave its own size out, so write the size in the brackets
+Parse error at tests/parser_invalid/array_pointer_no_size.c:2:12: unexpected token

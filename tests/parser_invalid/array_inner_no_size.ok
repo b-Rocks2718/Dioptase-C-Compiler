@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/array_inner_no_size.c:2:5: 'grid' has an array type that leaves out a size other than its first: only the outermost '[]' of an initialized array may be empty
+Parse error at tests/parser_invalid/array_inner_no_size.c:2:26: unexpected token

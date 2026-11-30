@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/array_size_too_large.c:3:35: array size is too large: no array can have that many elements
+Parse error at tests/parser_invalid/array_size_too_large.c:3:54: unexpected token

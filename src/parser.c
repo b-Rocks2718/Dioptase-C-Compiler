@@ -566,11 +566,96 @@ struct Type* type_spec_to_type(struct TypeSpecList* types){
   }
 }
 
+// Find out whether an array anywhere in `type` was written without a size
+// (ARRAY_SIZE_UNSPECIFIED): in the type itself, in what an array holds or a
+// pointer points at, or in a function type's return and parameter types.
+static bool type_has_unsized_array(struct Type* type){
+  if (type == NULL) return false;
+  switch (type->type){
+    case ARRAY_TYPE:
+      return type->type_data.array_type.size == ARRAY_SIZE_UNSPECIFIED ||
+             type_has_unsized_array(type->type_data.array_type.element_type);
+    case POINTER_TYPE:
+      return type_has_unsized_array(type->type_data.pointer_type.referenced_type);
+    case FUN_TYPE: {
+      if (type_has_unsized_array(type->type_data.fun_type.return_type)) return true;
+      for (struct ParamTypeList* param = type->type_data.fun_type.param_types;
+           param != NULL; param = param->next){
+        if (type_has_unsized_array(param->type)) return true;
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+// Find out whether the array without a size in `type` is one of the type's
+// own dimensions, as in `T[3][]`, and not one reached through a pointer or a
+// function type, as in `T (*)[]`.
+static bool has_unsized_dimension(struct Type* type){
+  for (; type != NULL && type->type == ARRAY_TYPE;
+       type = type->type_data.array_type.element_type){
+    if (type->type_data.array_type.size == ARRAY_SIZE_UNSPECIFIED) return true;
+  }
+  return false;
+}
+
+// Give a parameter declared as an array without a size, `T name[]`, the type
+// it has in C: pointer to T (C11 6.7.6.3p7), marked so that the typechecker
+// still holds T to what an array's element must be (struct PointerType).
+// Other types are returned as they are. An array parameter with a size is
+// adjusted later, by the typechecker, when it is a parameter of a function
+// declaration; inside a function pointer's type it is not adjusted at all.
+// Only the outermost size may be left out, so `T name[][]` and `T (*name)[]`
+// are errors, reported at `loc` with the parameter's name if it has one
+// (`name` is NULL otherwise). Returns NULL after reporting.
+static struct Type* adjust_unsized_array_param(struct Type* type, struct Slice* name,
+                                               const char* loc){
+  bool was_array = type->type == ARRAY_TYPE;
+  if (was_array && type->type_data.array_type.size == ARRAY_SIZE_UNSPECIFIED){
+    struct Type* pointer_type = alloc_type(POINTER_TYPE);
+    pointer_type->type_data.pointer_type.referenced_type =
+        type->type_data.array_type.element_type;
+    pointer_type->type_data.pointer_type.from_array_param = true;
+    type = pointer_type;
+  }
+  if (type_has_unsized_array(type)){
+    int name_len = name != NULL ? (int)name->len : 0;
+    const char* name_start = name != NULL ? name->start : "";
+    if (was_array && has_unsized_dimension(type->type == POINTER_TYPE
+            ? type->type_data.pointer_type.referenced_type : type)){
+      parse_error_at(loc,
+                     "array parameter%s%.*s%s leaves out a size other than its "
+                     "first: only the outermost '[]' of a parameter may be empty",
+                     name != NULL ? " '" : "", name_len, name_start,
+                     name != NULL ? "'" : "");
+    } else {
+      parse_error_at(loc,
+                     "the type of parameter%s%.*s%s refers to an array without "
+                     "a size, as a pointer to 'T[]' does: only a parameter that "
+                     "is itself an array may leave its size out, so write the "
+                     "size in the brackets",
+                     name != NULL ? " '" : "", name_len, name_start,
+                     name != NULL ? "'" : "");
+    }
+    return NULL;
+  }
+  return type;
+}
+
 // Parse a parameter type (base specifiers plus abstract declarator).
 // Returns a Type or NULL on failure.
 struct Type* parse_param_type(){
   struct TypeSpecList* types = parse_type_specs();
   return type_spec_to_type(types);
+}
+
+// Report an array size that was written out but equals the value kept for a
+// size left out (ARRAY_SIZE_UNSPECIFIED). It is the largest value a size can
+// hold, and no array has that many elements.
+static void report_array_size_too_large(const char* loc){
+  parse_error_at(loc, "array size is too large: no array can have that many elements");
 }
 
 // Parse an integer literal token usable as an array bound.
@@ -636,6 +721,13 @@ static bool parse_abstract_params_after_open(struct ParamTypeList** params_out,
       return false;
     }
     struct Type* param_type = process_abstract_declarator(declarator, base_type);
+    if (param_type != NULL){
+      param_type = adjust_unsized_array_param(param_type, NULL, parser_error_ptr());
+    }
+    if (param_type == NULL){
+      current = rewind_to;
+      return false;
+    }
     struct ParamTypeList* node = arena_alloc(sizeof(struct ParamTypeList));
     // Top-level const is not part of the function type, only of the parameter object.
     node->type = unqualify_type(param_type);
@@ -672,10 +764,20 @@ struct AbstractDeclarator* parse_direct_abstract_declarator(){
 
   while (true){
     if (consume(OPEN_S)){
-      size_t size = 0;
-      if (!parse_array_size_literal(&size) || !consume(CLOSE_S)){
-        current = old_current;
-        return NULL;
+      // `[]` leaves the size out; whoever asked for the type decides whether
+      // that is allowed (see ARRAY_SIZE_UNSPECIFIED).
+      size_t size = ARRAY_SIZE_UNSPECIFIED;
+      if (!consume(CLOSE_S)){
+        const char* size_loc = parser_error_ptr();
+        if (!parse_array_size_literal(&size) || !consume(CLOSE_S)){
+          current = old_current;
+          return NULL;
+        }
+        if (size == ARRAY_SIZE_UNSPECIFIED){
+          report_array_size_too_large(size_loc);
+          current = old_current;
+          return NULL;
+        }
       }
       struct AbstractDeclarator* array_decl = arena_alloc(sizeof(struct AbstractDeclarator));
       array_decl->type = ABSTRACT_ARRAY;
@@ -805,6 +907,13 @@ struct Type* parse_local_type(){
   }
 
   struct Type* derived_type = process_abstract_declarator(declarator, base_type);
+  if (derived_type != NULL && type_has_unsized_array(derived_type)){
+    parse_error_at(parser_error_ptr(),
+                   "array type without a size in a cast or sizeof: "
+                   "a type named here must give every array's size");
+    current = old_current;
+    return NULL;
+  }
 
   return derived_type;
 }
@@ -2009,6 +2118,70 @@ struct Initializer* parse_var_init(struct Type* type){
   return init;
 }
 
+// Complete the type of a variable declared as an array without a size,
+// `T name[] = ...`, from its initializer (C11 6.7.9p22): a brace-enclosed list
+// gives one element per item (nested lists are not flattened: an item
+// initializes one element), and a string literal gives its characters plus
+// the terminating zero. `type` is changed in place, so the initializer, which
+// refers to the same type, sees the completed array. Types whose outermost
+// array has a size are left alone.
+//
+// Reports an error and returns false if there is nothing to take the size
+// from, or if any other array in the type has no size: only the outermost
+// one can be completed this way.
+static bool complete_array_from_init(struct Type* type, struct Initializer* init,
+                                     enum StorageClass storage, struct Slice* name){
+  if (type->type == ARRAY_TYPE &&
+      type->type_data.array_type.size == ARRAY_SIZE_UNSPECIFIED){
+    if (init == NULL){
+      parse_error_at(name->start,
+                     "array '%.*s' has no size: write it in the brackets, or give "
+                     "the array an initializer to take it from%s",
+                     (int)name->len, name->start,
+                     storage == EXTERN
+                       ? " (an extern declaration of an array needs the size too)"
+                       : "");
+      return false;
+    }
+    if (init->init_type == COMPOUND_INIT){
+      size_t count = 0;
+      for (struct InitializerList* item = init->init.compound_init;
+           item != NULL; item = item->next){
+        count++;
+      }
+      type->type_data.array_type.size = count;
+    } else if (init->init.single_init->type == STRING){
+      // The typechecker rejects a string for an array of anything but chars.
+      type->type_data.array_type.size =
+          init->init.single_init->expr.string_expr.string->len + 1;
+    } else {
+      parse_error_at(init->loc,
+                     "cannot take the size of array '%.*s' from this initializer: "
+                     "expected a brace-enclosed list or, for a char array, a "
+                     "string literal",
+                     (int)name->len, name->start);
+      return false;
+    }
+  }
+  if (type_has_unsized_array(type)){
+    if (has_unsized_dimension(type)){
+      parse_error_at(name->start,
+                     "'%.*s' has an array type that leaves out a size other than "
+                     "its first: only the outermost '[]' of an initialized array "
+                     "may be empty",
+                     (int)name->len, name->start);
+    } else {
+      parse_error_at(name->start,
+                     "the type of '%.*s' refers to an array without a size, as "
+                     "a pointer to 'T[]' does: only an initialized array may "
+                     "leave its own size out, so write the size in the brackets",
+                     (int)name->len, name->start);
+    }
+    return false;
+  }
+  return true;
+}
+
 // Parse a variable declarator with optional initializer.
 // Returns a VariableDclr node or NULL on failure.
 struct VariableDclr* parse_var_dclr(struct Type* type, enum StorageClass storage, struct Slice* name){
@@ -2020,6 +2193,10 @@ struct VariableDclr* parse_var_dclr(struct Type* type, enum StorageClass storage
       current = old_current;
       return NULL;
     }
+  }
+  if (!complete_array_from_init(type, init, storage, name)){
+    current = old_current;
+    return NULL;
   }
   struct VariableDclr* var_dclr = arena_alloc(sizeof(struct VariableDclr));
   var_dclr->init = init;
@@ -2235,6 +2412,13 @@ struct ParamInfoList* parse_params(){
         return NULL;
       }
       struct Type* derived_type = process_abstract_declarator(abstract_decl, type_);
+      if (derived_type != NULL){
+        derived_type = adjust_unsized_array_param(derived_type, NULL, parser_error_ptr());
+      }
+      if (derived_type == NULL){
+        current = old_current;
+        return NULL;
+      }
       struct Declarator* abstract_name = arena_alloc(sizeof(struct Declarator));
       abstract_name->type = IDENT_DEC;
       abstract_name->declarator.ident_dec.name = NULL;
@@ -2291,14 +2475,27 @@ struct Declarator* parse_direct_declarator(){
       array_sizes = malloc(sizeof(size_t) * array_sizes_capacity); // initial capacity
     }
     // array declarator
-    struct LitExpr size_expr = parse_lit_expr();
-    if (size_expr.type == -1 || !consume(CLOSE_S)) {
-      // Backtracking abandons the heap-owned dimensions collected so far.
-      free(array_sizes);
-      current = old_current;
-      return NULL;
+    if (consume(CLOSE_S)) {
+      // `[]`: the size is left out. What that means depends on what is being
+      // declared, which the caller knows (see ARRAY_SIZE_UNSPECIFIED).
+      array_sizes[num_array_sizes++] = ARRAY_SIZE_UNSPECIFIED;
+    } else {
+      const char* size_loc = parser_error_ptr();
+      struct LitExpr size_expr = parse_lit_expr();
+      if (size_expr.type == -1 || !consume(CLOSE_S)) {
+        // Backtracking abandons the heap-owned dimensions collected so far.
+        free(array_sizes);
+        current = old_current;
+        return NULL;
+      }
+      if ((size_t)size_expr.value.uint_val == ARRAY_SIZE_UNSPECIFIED) {
+        report_array_size_too_large(size_loc);
+        free(array_sizes);
+        current = old_current;
+        return NULL;
+      }
+      array_sizes[num_array_sizes++] = size_expr.value.uint_val;
     }
-    array_sizes[num_array_sizes++] = size_expr.value.uint_val;
     if (num_array_sizes >= array_sizes_capacity) {
       array_sizes_capacity *= 2;
       size_t* new_array = realloc(array_sizes, sizeof(size_t) * array_sizes_capacity);
@@ -2373,6 +2570,11 @@ bool process_params_info(struct ParamInfoList* params, struct ParamList** params
     struct Slice* name = NULL;
     struct Type* type_ = NULL;
     if (!process_param_info(&cur->info, &name, &type_)){
+      return false;
+    }
+    type_ = adjust_unsized_array_param(type_, name,
+                                       name != NULL ? name->start : parser_error_ptr());
+    if (type_ == NULL){
       return false;
     }
     struct ParamList* node = arena_alloc(sizeof(struct ParamList));
@@ -2600,6 +2802,21 @@ struct MemberDclr* parse_member_declarations(){
       parse_error_at(parser_error_ptr(), "member cannot be a function");
       return NULL;
     }
+    if (type_has_unsized_array(decl_type)){
+      if (has_unsized_dimension(decl_type)){
+        parse_error_at(name->start,
+                       "member '%.*s' is an array without a size: flexible array "
+                       "members are not supported, so write the size in the brackets",
+                       (int)name->len, name->start);
+      } else {
+        parse_error_at(name->start,
+                       "the type of member '%.*s' refers to an array without a "
+                       "size, as a pointer to 'T[]' does: write the size in the "
+                       "brackets",
+                       (int)name->len, name->start);
+      }
+      return NULL;
+    }
 
     if (!consume(SEMI)){
       parse_error_at(parser_error_ptr(), "expected ';' after member declaration");
@@ -2731,6 +2948,16 @@ static struct DeclarationList* parse_init_declarator_list(
         return NULL;
       }
       struct Type* ret_type = decl_type->type_data.fun_type.return_type;
+      // Parameters were dealt with as they were parsed; what is left can
+      // only be in the return type, such as a pointer to `T[]`.
+      if (type_has_unsized_array(ret_type)){
+        parse_error_at(name->start,
+                       "the return type of '%.*s' has an array without a size: "
+                       "write the size in the brackets",
+                       (int)name->len, name->start);
+        current = old_current;
+        return NULL;
+      }
       if (first && (size_t)(current - program) < prog_size && current->type == OPEN_B){
         struct FunctionDclr* fun_dclr = parse_function(ret_type, storage, name, params);
         if (fun_dclr == NULL){

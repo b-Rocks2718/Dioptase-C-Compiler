@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/array_no_size.c:3:7: array 'values' has no size: write it in the brackets, or give the array an initializer to take it from
+Parse error at tests/parser_invalid/array_no_size.c:3:14: unexpected token

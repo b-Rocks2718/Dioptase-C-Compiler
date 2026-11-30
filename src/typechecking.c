@@ -2676,6 +2676,12 @@ bool is_valid_type_specifier(struct Type* type) {
       return is_valid_type_specifier(type->type_data.fun_type.return_type);
     }
     case POINTER_TYPE: {
+      // A parameter written `T name[]` arrives as this pointer (types.h):
+      // its element type must be complete, as an array's must.
+      if (type->type_data.pointer_type.from_array_param &&
+          !is_complete_type(type->type_data.pointer_type.referenced_type)) {
+        return false;
+      }
       // recursively check referenced type
       return is_valid_type_specifier(type->type_data.pointer_type.referenced_type);
     }

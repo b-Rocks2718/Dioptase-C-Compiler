@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/array_no_size_extern.c:2:12: array 'table' has no size: write it in the brackets, or give the array an initializer to take it from (an extern declaration of an array needs the size too)
+Parse error at tests/parser_invalid/array_no_size_extern.c:2:18: unexpected token

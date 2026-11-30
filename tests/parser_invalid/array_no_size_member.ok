@@ -1,0 +1,3 @@
+Parse error at tests/parser_invalid/array_no_size_member.c:2:34: member 'payload' is an array without a size: flexible array members are not supported, so write the size in the brackets
+Parse error at tests/parser_invalid/array_no_size_member.c:2:42: expected at least one struct member declaration
+Parse error at tests/parser_invalid/array_no_size_member.c:2:42: unexpected token

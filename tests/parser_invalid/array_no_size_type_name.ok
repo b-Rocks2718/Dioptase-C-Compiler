@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/array_no_size_type_name.c:2:35: array type without a size in a cast or sizeof: a type named here must give every array's size
+Parse error at tests/parser_invalid/array_no_size_type_name.c:2:35: unexpected token
