@@ -2131,6 +2131,20 @@ static struct TACInstrList lower_binary_expr(struct Slice* func_name, struct Exp
         is_signed_type(op_type) &&
         (get_type_size(op_type) > get_type_size(lhs_type)) &&
         !is_signed_type(lhs_type);
+    // A right shift, quotient or remainder depends on the sign of its left
+    // operand, and a value narrower than int is kept as raw bits with the
+    // rest of its register zero. C performs these in int (or unsigned int,
+    // when the right side is one), so a signed char or short on the left is
+    // sign-extended into a temporary of that type, operated on there, and
+    // narrowed back. The other compound operators give the same low bits
+    // either way and are done in place.
+    struct Type* int_type = tac_builtin_type(INT_TYPE);
+    struct Type* wide_type = base_op == BIT_SHR ? int_type : op_type;
+    bool widen_signed_lhs = !pointer_lhs &&
+        (base_op == BIT_SHR || base_op == DIV_OP || base_op == MOD_OP) &&
+        is_arithmetic_type(lhs_type) && is_signed_type(lhs_type) &&
+        get_type_size(lhs_type) < get_type_size(int_type) &&
+        get_type_size(wide_type) == get_type_size(int_type);
     if (needs_unsigned_div) {
       // Signed division/modulo in a wider type with a narrower unsigned lhs
       // must zero-extend the lhs first; the 32-bit backend emulates it with
@@ -2138,6 +2152,25 @@ static struct TACInstrList lower_binary_expr(struct Slice* func_name, struct Exp
       concat_TAC_instrs(&instrs, emit_unsigned_lhs_signed_divmod(func_name, acc, acc, rhs_for_op,
                                                                  rhs_for_op->type,
                                                                  base_op == MOD_OP));
+    } else if (widen_signed_lhs) {
+      // AST:
+      // lhs >>= rhs   (also /= and %=), lhs a signed char or short
+      // TAC:
+      // Extend wide, acc
+      // Binary op wide, wide, rhs
+      // Trunc acc, wide
+      struct Val* wide = make_temp(func_name, wide_type);
+      struct TACInstr* extend_instr = tac_instr_create(TACEXTEND);
+      extend_instr->instr.tac_extend.dst = wide;
+      extend_instr->instr.tac_extend.src = acc;
+      extend_instr->instr.tac_extend.src_size = get_type_size(lhs_type);
+      tac_emit(&instrs, extend_instr);
+      tac_emit(&instrs, tac_binary_of(binop_to_aluop(base_op, wide_type), wide, wide, rhs_for_op));
+      struct TACInstr* trunc_instr = tac_instr_create(TACTRUNC);
+      trunc_instr->instr.tac_trunc.dst = acc;
+      trunc_instr->instr.tac_trunc.src = wide;
+      trunc_instr->instr.tac_trunc.target_size = get_type_size(lhs_type);
+      tac_emit(&instrs, trunc_instr);
     } else {
       tac_emit(&instrs, tac_binary_of(binop_to_aluop(base_op, op_type), acc, acc, rhs_for_op));
     }
@@ -2547,6 +2580,38 @@ static struct TACInstrList lower_cast_expr(struct Slice* func_name, struct Expr*
   if (target_size == 0 || src_size == 0) {
     tac_error_at(expr->loc, "unsupported cast between sizes %zu and %zu", target_size, src_size);
     return tac_instr_list(NULL);
+  }
+
+  struct Type* source_type = cast_expr->expr->value_type;
+  if (target_size == src_size &&
+      target_size < get_type_size(tac_builtin_type(INT_TYPE)) &&
+      is_arithmetic_type(cast_expr->target) && is_arithmetic_type(source_type) &&
+      is_signed_type(cast_expr->target) != is_signed_type(source_type)) {
+    // A cast between the signed and unsigned type of one width narrower than
+    // int keeps the bits but changes how the value widens afterwards:
+    // (unsigned char)c zero-extends where c sign-extends. Whether a later
+    // widening needs an instruction is decided from the type of the
+    // expression (see below), while the constant folder and the TAC
+    // interpreter read an operand by the type of its Val. Returning the
+    // source Val here left them reading (unsigned char)c as a signed char, so
+    // `(unsigned char)c == 255` was folded to false for c == -1. Give the
+    // result its own temporary of the target type. In generated code the
+    // truncation leaves a register that already holds raw bits unchanged.
+    // AST:
+    // (T)expr
+    // TAC:
+    // <expr>
+    // Trunc dst, src
+    struct Val* dst = make_temp(func_name, cast_expr->target);
+    struct TACInstr* trunc_instr = tac_instr_create(TACTRUNC);
+    trunc_instr->instr.tac_trunc.dst = dst;
+    trunc_instr->instr.tac_trunc.src = src_val;
+    trunc_instr->instr.tac_trunc.target_size = target_size;
+    tac_emit(&src_instrs, trunc_instr);
+
+    result->type = PLAIN_OPERAND;
+    result->val = dst;
+    return src_instrs;
   }
 
   if (target_size == src_size ||
