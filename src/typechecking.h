@@ -182,9 +182,12 @@ bool typecheck_expr(struct Expr* expr);
 // Returns true on success; false on any type error.
 bool typecheck_convert_expr(struct Expr** expr);
 
-// Typecheck parameter declarations for a function.
+// Typecheck a function's parameter declarations and register the named ones
+// as locals. A parameter without a name (allowed in a declaration that is not
+// a definition) is only checked; errors about it give its position and point
+// at the function's name.
 // Returns true on success; false on any type error.
-bool typecheck_params(struct ParamList* params);
+bool typecheck_params(struct FunctionDclr* func_dclr);
 
 // Typecheck each item in a block.
 // Returns true on success; false on any type error.

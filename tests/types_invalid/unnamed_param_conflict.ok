@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/unnamed_param_conflict.c:4:5: conflicting declarations for function length

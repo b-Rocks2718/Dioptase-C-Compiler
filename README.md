@@ -92,6 +92,8 @@ Supported:
 - Type qualifiers: `const` and `volatile` on objects, pointers, aggregates, and parameters
 - Storage classes: `static`, `extern`
 - Declarations: global and local variables, function declarations/definitions
+  - a function declaration without a body may leave parameter names out
+    (`int add(int, int);`); a definition must name every parameter
   - an array's first size may be left out when its initializer gives it:
     `int a[] = {1, 2, 3};` has three elements and `char s[] = "hi";` has three
     chars; a parameter written `T a[]` is a pointer to `T`. Each item of the
