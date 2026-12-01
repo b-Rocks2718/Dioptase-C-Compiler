@@ -469,19 +469,10 @@ bool resolve_local_func(struct FunctionDclr* func_dclr) {
     return false;
   }
 
-  // A parameter without a name is not supported: the typechecker registers
-  // every parameter under its name. resolve_params says so for a declaration
-  // at file scope; this one's parameters are not resolved as variables, so
-  // it has to be said here, before the typechecker meets the missing name.
-  for (struct ParamList* param = func_dclr->params; param != NULL; param = param->next) {
-    if (param->param.name == NULL) {
-      ident_error_at(func_dclr->name->start,
-                     "a parameter of function %.*s has no name: unnamed function "
-                     "parameters are not supported, so give each one a name",
-                     (int)func_dclr->name->len, func_dclr->name->start);
-      return false;
-    }
-  }
+  // The parameters of a block-scope declaration are not resolved as
+  // variables: it has no body that could use them, and their types were
+  // resolved with the function's type above. So a parameter may have no name
+  // here, as in any declaration that is not a definition.
 
   bool from_current_scope = false;
   struct IdentMapEntry* entry = ident_stack_get(global_ident_stack, func_dclr->name, &from_current_scope);
@@ -500,20 +491,44 @@ bool resolve_local_func(struct FunctionDclr* func_dclr) {
   return true;
 }
 
-// Resolve identifiers for each parameter in a parameter list.
+// Resolve the parameters of a file-scope function declaration in the scope
+// they share with its body. A parameter with a name becomes a local variable.
+// A declaration without a body may leave names out (`int f(int, char *);`,
+// C11 6.7.6.3p6): such a parameter declares nothing, so only the tags in its
+// type are resolved. A definition must name every parameter (C11 6.9.1p5).
 // Returns true on success; false on any resolution error.
-bool resolve_params(struct ParamList* params){
-  for (struct ParamList* param = params; param != NULL; param = param->next) {
+bool resolve_params(struct FunctionDclr* func_dclr){
+  bool all_named = true;
+  int position = 1;
+  for (struct ParamList* param = func_dclr->params; param != NULL;
+       param = param->next, position++) {
     if (param->param.name == NULL) {
-      ident_error_at(NULL, "unnamed function parameter not supported");
-      return false;
+      if (func_dclr->body != NULL) {
+        ident_error_at(func_dclr->name->start,
+                       "parameter %d of function %.*s has no name: a function "
+                       "definition must name every parameter (only a "
+                       "declaration without a body may leave names out)",
+                       position, (int)func_dclr->name->len, func_dclr->name->start);
+        // Keep going, so the body is not also told that the parameters
+        // after this one are undeclared.
+        all_named = false;
+        continue;
+      }
+      if (!resolve_type(param->param.type)) {
+        ident_error_at(func_dclr->name->start,
+                       "failed to resolve a struct/union/enum tag in the type "
+                       "of parameter %d of function %.*s",
+                       position, (int)func_dclr->name->len, func_dclr->name->start);
+        return false;
+      }
+      continue;
     }
     if (!resolve_local_var_dclr(&param->param)) {
       ident_error_at(param->param.source_name->start, "failed to resolve parameter");
       return false;
     }
   }
-  return true;
+  return all_named;
 }
 
 // Resolve identifiers within a block list.
@@ -610,7 +625,7 @@ bool resolve_file_scope_func(struct FunctionDclr* func_dclr) {
     // definition after a prior declaration; resolve params/body in a new scope
     enter_scope(global_ident_stack);
     enter_scope(global_type_stack);
-    bool params_resolved = resolve_params(func_dclr->params);
+    bool params_resolved = resolve_params(func_dclr);
     bool block_resolved = resolve_block(func_dclr->body);
     func_dclr->body->idents = exit_scope(global_ident_stack);
     exit_scope(global_type_stack);
@@ -623,7 +638,7 @@ bool resolve_file_scope_func(struct FunctionDclr* func_dclr) {
     // Parameters and body share a new scope distinct from file scope.
     enter_scope(global_ident_stack);
     enter_scope(global_type_stack);
-    bool params_resolved = resolve_params(func_dclr->params);
+    bool params_resolved = resolve_params(func_dclr);
     bool block_resolved = resolve_block(func_dclr->body);
     
     struct IdentMap* maps = exit_scope(global_ident_stack);

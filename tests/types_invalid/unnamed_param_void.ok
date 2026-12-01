@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/unnamed_param_void.c:3:5: parameter 2 of function pick cannot have type void: 'void' is a whole parameter list only when it stands alone
