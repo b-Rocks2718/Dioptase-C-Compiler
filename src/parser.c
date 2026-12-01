@@ -112,6 +112,28 @@ static bool decode_hex_escape(const char* digits, size_t* consumed_digits,
   return true;
 }
 
+// Decode an octal escape from its first digit: one to three octal digits
+// (C11 6.4.4.4), so `\0` is this escape with one digit and `\0123` is
+// `\012` followed by the character '3'. Writes the number of digits consumed
+// to consumed_digits and, on success, the value to out_value. Returns false
+// for a value that does not fit in a byte (`\400` and up), which is rejected
+// like an oversized \x escape rather than truncated.
+static bool decode_octal_escape(const char* digits, size_t* consumed_digits,
+                                unsigned char* out_value) {
+  unsigned int value = 0;
+  size_t len = 0;
+  while (len < 3 && digits[len] >= '0' && digits[len] <= '7') {
+    value = (value << 3) | (unsigned int)(digits[len] - '0');
+    len += 1;
+  }
+
+  *consumed_digits = len;
+  if (len == 0 || value > 0xff) return false;
+
+  *out_value = (unsigned char)value;
+  return true;
+}
+
 // Allocate a new expression node in the arena.
 // Returns an initialized Expr with no type assigned yet.
 static struct Expr* alloc_expr(enum ExprType type, const char* loc) {
@@ -1141,9 +1163,20 @@ static size_t append_escaped_string(char* out, size_t out_index,
         case 'v':
           out[out_index++] = '\v';
           break;
-        case '0':
-          out[out_index++] = '\0';
+        case '0': case '1': case '2': case '3':
+        case '4': case '5': case '6': case '7': {
+          // The digits end at the slice's end at the latest: the character
+          // after a string token's contents is its closing quote.
+          size_t digits = 0;
+          unsigned char value = 0;
+          if (!decode_octal_escape(raw->start + i, &digits, &value)) {
+            parse_error_at(raw->start + i, "octal escape exceeds byte value 0377");
+            exit(BCC_EXIT_PARSE);
+          }
+          out[out_index++] = (char)value;
+          i += digits - 1;
           break;
+        }
         case 'x': {
           size_t digits = 0;
           unsigned char value = 0;

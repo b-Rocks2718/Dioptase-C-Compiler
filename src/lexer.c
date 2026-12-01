@@ -69,6 +69,28 @@ static bool decode_hex_escape(const char* digits, size_t* consumed_digits,
   return true;
 }
 
+// Decode an octal escape from its first digit: one to three octal digits
+// (C11 6.4.4.4), so `\0` is this escape with one digit and `\0123` is
+// `\012` followed by the character '3'. Writes the number of digits consumed
+// to consumed_digits and, on success, the value to out_value. Returns false
+// for a value that does not fit in a byte (`\400` and up), which is rejected
+// like an oversized \x escape rather than truncated.
+static bool decode_octal_escape(const char* digits, size_t* consumed_digits,
+                                unsigned char* out_value) {
+  unsigned int value = 0;
+  size_t len = 0;
+  while (len < 3 && digits[len] >= '0' && digits[len] <= '7') {
+    value = (value << 3) | (unsigned int)(digits[len] - '0');
+    len += 1;
+  }
+
+  *consumed_digits = len;
+  if (len == 0 || value > 0xff) return false;
+
+  *out_value = (unsigned char)value;
+  return true;
+}
+
 // Emit a lexer error diagnostic at an explicit source pointer.
 // Writes an error message and the remaining source line to stdout.
 static void print_error_at(const char* ptr, const char* fmt, ...) {
@@ -358,6 +380,16 @@ static bool consume_literal(struct Token* token) {
         }
         token->data.char_val = (char)value;
         current += 2 + digits;
+      } else if (*(current + 1) >= '0' && *(current + 1) <= '7') {
+        size_t digits = 0;
+        unsigned char value = 0;
+        if (!decode_octal_escape(current + 1, &digits, &value)) {
+          print_error_at(current + 1, "octal escape exceeds byte value 0377");
+          lexer_failed = true;
+          return false;
+        }
+        token->data.char_val = (char)value;
+        current += 1 + digits;
       } else {
         switch (*(current + 1)){
           case '\'':
@@ -393,9 +425,6 @@ static bool consume_literal(struct Token* token) {
           case 'v':
             token->data.char_val = '\v';
             break;
-          case '0':
-            token->data.char_val = '\0';
-            break;
           default:
             print_error();
             lexer_failed = true;
@@ -426,16 +455,20 @@ static bool consume_literal(struct Token* token) {
   } else if (*current == '\"') {
     const char* start = current;
 
-    // string literal
+    // string literal: scan to the closing quote. This only finds the end and
+    // rejects escapes that do not exist; the parser decodes them
+    // (append_escaped_string). A backslash always takes the next character
+    // with it, so the quote in `\"` does not end the literal and the one
+    // after `\\` does.
     current += 1;
-    bool escaped = false;
-    while ((*current != '\"' || *(current - 1) == '\\') && *current != '\0') {
-      if (*current == '\n') {
+    while (*current != '\"') {
+      if (*current == '\0' || *current == '\n') {
         print_error();
         lexer_failed = true;
         return false;
       }
-      if (escaped){
+      if (*current == '\\') {
+        current++;
         switch (*current){
           case '\'':
           case '\"':
@@ -448,8 +481,11 @@ static bool consume_literal(struct Token* token) {
           case 'r':
           case 't':
           case 'v':
-          case '0':
             // allowed escapes
+            break;
+          case '0': case '1': case '2': case '3':
+          case '4': case '5': case '6': case '7':
+            // octal escape; any further digits are ordinary characters here
             break;
           case 'x':
             if (hex_digit_value(*(current + 1)) < 0) {
@@ -460,22 +496,13 @@ static bool consume_literal(struct Token* token) {
             }
             break;
           default:
-            // unrecognized escape
+            // unrecognized escape, or the input ends after the backslash
             print_error();
             lexer_failed = true;
             return false;
         }
       }
-
-      if (!escaped && *current == '\\') escaped = true;
-      else escaped = false;
       current++;
-    }
-
-    if (*current != '\"'){
-      print_error();
-      lexer_failed = true;
-      return false;
     }
 
     current++;

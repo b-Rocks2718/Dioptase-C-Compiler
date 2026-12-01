@@ -1,0 +1,1 @@
+Parse error at tests/parser_invalid/octal_escape_too_large_string.c:2:24: octal escape exceeds byte value 0377

@@ -99,7 +99,9 @@ Supported:
     chars; a parameter written `T a[]` is a pointer to `T`. Each item of the
     list is one element, so the rows of `int a[][2]` must be braced
 - Expressions:
-  - literals: decimal and `0x` hex integers
+  - literals: decimal and `0x` hex integers; character and string literals
+    with the simple escapes, `\x` hex escapes, and octal escapes of one to
+    three digits (`'\101'`, `"\033[0m"`), each limited to one byte
   - variables, assignments (`=`, compound assignments)
   - unary: `-`, `~`, `!`, `&`, `*`, `+`, pre/post `++` and `--`
   - binary: `+`, `-`, `*`, `/`, `%`, shifts, bitwise ops, boolean ops, comparisons, and member access operators  

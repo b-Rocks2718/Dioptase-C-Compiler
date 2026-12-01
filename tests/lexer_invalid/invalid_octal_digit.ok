@@ -1,0 +1,3 @@
+Lexer error at tests/lexer_invalid/invalid_octal_digit.c:1:24: unexpected character '8'
+8";
+
