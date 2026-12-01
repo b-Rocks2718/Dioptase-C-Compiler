@@ -1,0 +1,4 @@
+Identifier resolution failed
+Identifier Resolution Error at tests/idents_invalid/local_func_unnamed_param.c:5:7: a parameter of function twice has no name: unnamed function parameters are not supported, so give each one a name
+Identifier Resolution Error: failed to resolve declaration in block
+Identifier Resolution Error: failed to resolve declaration
