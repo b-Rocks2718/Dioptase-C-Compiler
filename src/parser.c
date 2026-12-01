@@ -601,12 +601,26 @@ static bool has_unsized_dimension(struct Type* type){
   return false;
 }
 
-// Give a parameter declared as an array without a size, `T name[]`, the type
-// it has in C: pointer to T (C11 6.7.6.3p7), marked so that the typechecker
-// still holds T to what an array's element must be (struct PointerType).
-// Other types are returned as they are. An array parameter with a size is
-// adjusted later, by the typechecker, when it is a parameter of a function
-// declaration; inside a function pointer's type it is not adjusted at all.
+// The type a parameter declared as an array of T has in C: pointer to T
+// (C11 6.7.6.3p7), marked so that the typechecker still holds T to what an
+// array's element must be (struct PointerType). Other types are returned as
+// they are.
+static struct Type* array_param_as_pointer(struct Type* type){
+  if (type->type != ARRAY_TYPE) return type;
+  struct Type* pointer_type = alloc_type(POINTER_TYPE);
+  pointer_type->type_data.pointer_type.referenced_type =
+      type->type_data.array_type.element_type;
+  pointer_type->type_data.pointer_type.from_array_param = true;
+  return pointer_type;
+}
+
+// Give a parameter declared as an array without a size, `T name[]`, its
+// pointer type (array_param_as_pointer) while it is parsed, since no later
+// pass may see an array without a size. Other types are returned as they
+// are. An array parameter with a size keeps its array type as a parameter
+// object until the typechecker has checked it (decay_param_array_types),
+// but every function type lists it as the pointer from the start
+// (params_to_types, parse_abstract_params_after_open).
 // Only the outermost size may be left out, so `T name[][]` and `T (*name)[]`
 // are errors, reported at `loc` with the parameter's name if it has one
 // (`name` is NULL otherwise). Returns NULL after reporting.
@@ -614,11 +628,7 @@ static struct Type* adjust_unsized_array_param(struct Type* type, struct Slice* 
                                                const char* loc){
   bool was_array = type->type == ARRAY_TYPE;
   if (was_array && type->type_data.array_type.size == ARRAY_SIZE_UNSPECIFIED){
-    struct Type* pointer_type = alloc_type(POINTER_TYPE);
-    pointer_type->type_data.pointer_type.referenced_type =
-        type->type_data.array_type.element_type;
-    pointer_type->type_data.pointer_type.from_array_param = true;
-    type = pointer_type;
+    type = array_param_as_pointer(type);
   }
   if (type_has_unsized_array(type)){
     int name_len = name != NULL ? (int)name->len : 0;
@@ -730,7 +740,7 @@ static bool parse_abstract_params_after_open(struct ParamTypeList** params_out,
     }
     struct ParamTypeList* node = arena_alloc(sizeof(struct ParamTypeList));
     // Top-level const is not part of the function type, only of the parameter object.
-    node->type = unqualify_type(param_type);
+    node->type = unqualify_type(array_param_as_pointer(param_type));
     node->next = NULL;
     *tail = node;
     tail = &node->next;
@@ -2528,7 +2538,11 @@ struct ParamTypeList* params_to_types(struct ParamList* params){
   struct ParamTypeList* tail = head;
   for (struct ParamList* cur = params; cur != NULL; cur = cur->next){
     struct ParamTypeList* node = arena_alloc(sizeof(struct ParamTypeList));
-    node->type = unqualify_type(cur->param.type);
+    // An array parameter is a pointer in the function's type, wherever that
+    // type appears. The typechecker only reaches the parameters of a function
+    // declaration, so without this `int (*fp)(int[4])` kept an array in its
+    // type and did not match a function declared `int f(int a[4])`.
+    node->type = unqualify_type(array_param_as_pointer(cur->param.type));
     node->next = NULL;
     if (head == NULL) {
       head = node;
