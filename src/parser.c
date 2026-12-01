@@ -49,9 +49,14 @@ static const char* parser_error_ptr(void) {
   return source_text_end();
 }
 
+// Set once parse_error_at has reported an error in the current parse_prog
+// call. An error ends the parse even when no token is left to stop it.
+static bool parse_error_reported;
+
 // Emit a formatted parse error at a source pointer.
 // Writes an error message to stdout.
 static void parse_error_at(const char* ptr, const char* fmt, ...) {
+  parse_error_reported = true;
   struct SourceLocation loc = source_location_from_ptr(ptr);
   const char* filename = source_filename_for_ptr(ptr);
   printf("Parse error at %s:%zu:%zu: ", filename, loc.line, loc.column);
@@ -3175,6 +3180,7 @@ struct Program* parse_prog(struct TokenArray* arr){
   prog_size = arr->size;
   max_consumed_valid = false;
   max_consumed_index = 0;
+  parse_error_reported = false;
 
   struct Program* prog = arena_alloc(sizeof(struct Program));
   prog->dclrs = NULL;
@@ -3190,6 +3196,14 @@ struct Program* parse_prog(struct TokenArray* arr){
   // ensure the entire token array has been consumed
   if (current - program != prog_size) {
     print_error();
+    return NULL;
+  }
+
+  // A declaration can report an error after it has consumed the last token:
+  // a file that ends inside a struct's braces, for one. No token is left to
+  // fail the check above, so the report itself has to fail the parse, or the
+  // compiler prints the error and goes on to write output and exit 0.
+  if (parse_error_reported) {
     return NULL;
   }
 
