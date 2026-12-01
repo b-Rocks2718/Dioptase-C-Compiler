@@ -1,0 +1,3 @@
+Lexer error at tests/lexer_invalid/octal_escape_too_large.c:1:20: octal escape exceeds byte value 0377
+777';
+
