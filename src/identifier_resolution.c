@@ -469,6 +469,20 @@ bool resolve_local_func(struct FunctionDclr* func_dclr) {
     return false;
   }
 
+  // A parameter without a name is not supported: the typechecker registers
+  // every parameter under its name. resolve_params says so for a declaration
+  // at file scope; this one's parameters are not resolved as variables, so
+  // it has to be said here, before the typechecker meets the missing name.
+  for (struct ParamList* param = func_dclr->params; param != NULL; param = param->next) {
+    if (param->param.name == NULL) {
+      ident_error_at(func_dclr->name->start,
+                     "a parameter of function %.*s has no name: unnamed function "
+                     "parameters are not supported, so give each one a name",
+                     (int)func_dclr->name->len, func_dclr->name->start);
+      return false;
+    }
+  }
+
   bool from_current_scope = false;
   struct IdentMapEntry* entry = ident_stack_get(global_ident_stack, func_dclr->name, &from_current_scope);
   if (entry != NULL && from_current_scope && !entry->has_linkage) {

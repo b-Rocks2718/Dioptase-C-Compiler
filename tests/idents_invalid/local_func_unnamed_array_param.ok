@@ -1,0 +1,4 @@
+Identifier resolution failed
+Identifier Resolution Error at tests/idents_invalid/local_func_unnamed_array_param.c:3:7: a parameter of function total has no name: unnamed function parameters are not supported, so give each one a name
+Identifier Resolution Error: failed to resolve declaration in block
+Identifier Resolution Error: failed to resolve declaration
