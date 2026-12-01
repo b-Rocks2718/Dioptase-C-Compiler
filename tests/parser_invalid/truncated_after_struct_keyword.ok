@@ -1,0 +1,1 @@
+Parse error at tests/parser_invalid/truncated_after_struct_keyword.c:3:1: expected identifier after 'struct'

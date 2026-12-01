@@ -1,0 +1,1 @@
+Parse error at tests/parser_invalid/truncated_struct.c:4:21: expected '}' after struct member declarations
