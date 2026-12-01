@@ -267,13 +267,19 @@ enum ConstEvalStatus const_eval_condition(enum TACCondition cond, uint64_t left,
   // TAC may compare operands of different widths when a widening conversion
   // needed no instruction (unsigned int against unsigned long), so compare at
   // the wider width. Each operand is normalized to its own type first.
+  //
+  // The width is never less than int's. Operands narrower than int reach a
+  // comparison without an instruction only when they are unsigned (a signed
+  // one is sign-extended into an int temporary first), and C compares them
+  // as ints: `u < v` on two unsigned chars is a signed comparison of
+  // 0..255. At the operands' own 8 bits it would call 200 less than 100.
   size_t left_bits;
   size_t right_bits;
   if (!const_type_bits(left_type, &left_bits) || !const_type_bits(right_type, &right_bits) ||
       !const_normalize(left, left_type, &left) || !const_normalize(right, right_type, &right)) {
     return CONST_EVAL_UNSUPPORTED;
   }
-  size_t bits = left_bits > right_bits ? left_bits : right_bits;
+  size_t bits = promoted_bits(left_bits > right_bits ? left_bits : right_bits);
   // The condition, not the type, decides signedness: TAC picks CondG vs CondA
   // from the operand type when it lowers the comparison.
   uint64_t ul = left & low_mask(bits);
