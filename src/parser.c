@@ -1124,6 +1124,11 @@ struct LitExpr parse_lit_expr(void){
 
 // Append a raw string literal slice into an output buffer, honoring escapes.
 // Returns the updated out_index after appending the escaped characters.
+//
+// A bad escape is reported and skipped rather than ending the process:
+// parse_error_at marks the parse as failed, so parse_prog returns NULL and the
+// driver releases the arena, tokens and source buffers on its usual way out.
+// The buffer is sized from the raw slice, so appending less is always in bounds.
 static size_t append_escaped_string(char* out, size_t out_index,
                                     const struct Slice* raw) {
   for (size_t i = 0; i < raw->len; i++) {
@@ -1171,9 +1176,10 @@ static size_t append_escaped_string(char* out, size_t out_index,
           unsigned char value = 0;
           if (!decode_octal_escape(raw->start + i, &digits, &value)) {
             parse_error_at(raw->start + i, "octal escape exceeds byte value 0377");
-            exit(BCC_EXIT_PARSE);
+          } else {
+            out[out_index++] = (char)value;
           }
-          out[out_index++] = (char)value;
+          // The case label guarantees one digit, so digits is at least 1.
           i += digits - 1;
           break;
         }
@@ -1188,15 +1194,15 @@ static size_t append_escaped_string(char* out, size_t out_index,
               parse_error_at(raw->start + i + 1 + digits,
                              "hex escape exceeds byte value 0xff");
             }
-            exit(BCC_EXIT_PARSE);
+          } else {
+            out[out_index++] = (char)value;
           }
-          out[out_index++] = (char)value;
           i += digits;
           break;
         }
         default:
           parse_error_at(raw->start + i, "invalid escape sequence");
-          exit(BCC_EXIT_PARSE);
+          break;
       }
     } else {
       out[out_index++] = raw->start[i];
