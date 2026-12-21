@@ -1811,11 +1811,21 @@ struct TACInstrList call_to_TAC(struct Slice* func_name, struct Expr* expr, stru
     // TAC:
     // <arg0>[, <arg1>]
     // Binary <op> dst, arg0, arg1      (one-argument ops: dst, 0, arg0)
-    // Typechecking has checked the argument count. stmt_to_TAC never asks
-    // for a builtin as a tail call, since there is no call to jump to.
+    // stmt_to_TAC never asks for a builtin as a tail call, since there is no
+    // call to jump to.
+    //
+    // Typechecking rejects a call with the wrong argument count, and every
+    // builtin takes one or two arguments, so anything else here is a compiler
+    // bug. args is NULL for an empty list, which this check also rules out.
+    if (num_args != builtin->num_args || (num_args != 1 && num_args != 2)) {
+      tac_error_at(expr->loc,
+                   "builtin %s takes %zu argument(s) and lowers one or two, "
+                   "but %zu reached TAC lowering",
+                   builtin->name, builtin->num_args, num_args);
+    }
     struct Val* value = make_temp(func_name, expr->value_type);
-    struct Val* src1 = builtin->num_args == 2 ? &args[0] : tac_make_const(0, args[0].type);
-    struct Val* src2 = builtin->num_args == 2 ? &args[1] : &args[0];
+    struct Val* src1 = num_args == 2 ? &args[0] : tac_make_const(0, args[0].type);
+    struct Val* src2 = num_args == 2 ? &args[1] : &args[0];
     struct TACInstrList instrs = tac_instr_list(NULL);
     concat_TAC_instrs(&instrs, arg_instrs);
     tac_emit(&instrs, tac_binary_of(builtin->op, value, src1, src2));
