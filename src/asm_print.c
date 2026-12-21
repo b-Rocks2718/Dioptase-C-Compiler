@@ -225,6 +225,51 @@ static void print_asm_alu_op(enum ALUOp op) {
     case ALU_MOV:
       printf("MovOp");
       break;
+    case ALU_SET_E:
+      printf("SetEOp");
+      break;
+    case ALU_SET_NE:
+      printf("SetNEOp");
+      break;
+    case ALU_SET_G:
+      printf("SetGOp");
+      break;
+    case ALU_SET_GE:
+      printf("SetGEOp");
+      break;
+    case ALU_SET_L:
+      printf("SetLOp");
+      break;
+    case ALU_SET_LE:
+      printf("SetLEOp");
+      break;
+    case ALU_SET_A:
+      printf("SetAOp");
+      break;
+    case ALU_SET_AE:
+      printf("SetAEOp");
+      break;
+    case ALU_SET_B:
+      printf("SetBOp");
+      break;
+    case ALU_SET_BE:
+      printf("SetBEOp");
+      break;
+    case ALU_MULH:
+      printf("MulhOp");
+      break;
+    case ALU_MULHU:
+      printf("MulhuOp");
+      break;
+    case ALU_CLZ:
+      printf("ClzOp");
+      break;
+    case ALU_CTZ:
+      printf("CtzOp");
+      break;
+    case ALU_POPCOUNT:
+      printf("PopcountOp");
+      break;
     default:
       printf("ALUOp?");
       break;
@@ -374,6 +419,19 @@ void print_asm_instr(const struct AsmInstr* instr, unsigned tabs) {
       printf(", ");
       print_operand(instr->instr.asm_trunc.src);
       printf(", %zu", instr->instr.asm_trunc.size);
+      printf("\n");
+      break;
+    case ASM_CMOV:
+      printf("Cmov ");
+      print_asm_condition(instr->instr.asm_cmov.cond);
+      printf(" ");
+      print_operand(instr->instr.asm_cmov.cmp1);
+      printf(", ");
+      print_operand(instr->instr.asm_cmov.cmp2);
+      printf("; ");
+      print_operand(instr->instr.asm_cmov.dst);
+      printf(", ");
+      print_operand(instr->instr.asm_cmov.src);
       printf("\n");
       break;
     case ASM_EXTEND:

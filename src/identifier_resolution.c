@@ -1,3 +1,4 @@
+#include "builtins.h"
 #include "identifier_resolution.h"
 #include "identifier_map.h"
 #include "unique_name.h"
@@ -137,12 +138,24 @@ bool resolve_expr(struct Expr* expr) {
         return true;
       } else {
         struct Slice* var = expr->expr.var_expr.name;
+        if (builtin_lookup(var) != NULL) {
+          ident_error_at(expr->loc, "builtin %.*s can only be called; it has no address or value",
+                         (int)var->len, var->start);
+          return false;
+        }
         ident_error_at(expr->loc, "no declaration for variable %.*s", (int)var->len, var->start);
         return false;
       }
     }
     case FUNCTION_CALL: {
-      if (!resolve_expr(expr->expr.fun_call_expr.func)) {
+      // A call to a compiler builtin needs no declaration; its name stays as
+      // written for typechecking to recognize. A declaration of the same
+      // name takes precedence and makes this an ordinary call.
+      struct Expr* callee = expr->expr.fun_call_expr.func;
+      bool is_builtin = callee->type == VAR &&
+          builtin_lookup(callee->expr.var_expr.name) != NULL &&
+          ident_stack_get(global_ident_stack, callee->expr.var_expr.name, NULL) == NULL;
+      if (!is_builtin && !resolve_expr(callee)) {
         return false;
       }
       return resolve_args(expr->expr.fun_call_expr.args);

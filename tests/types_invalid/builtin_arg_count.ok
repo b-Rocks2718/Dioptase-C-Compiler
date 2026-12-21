@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/builtin_arg_count.c:2:23: __builtin_clz takes 1 argument, but the call passes 2

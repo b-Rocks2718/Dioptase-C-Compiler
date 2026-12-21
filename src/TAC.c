@@ -1,3 +1,4 @@
+#include "builtins.h"
 #include "TAC.h"
 #include "const_eval.h"
 #include "analysis.h"
@@ -13,6 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+
+// Defined with call_to_TAC; stmt_to_TAC needs it first to keep builtins out of
+// tail-call lowering.
+static const struct Builtin* call_builtin(const struct Expr* call);
 
 static int tac_temp_counter = 0;
 static int tac_label_counter = 0;
@@ -326,6 +331,18 @@ static struct TACInstr* tac_copy_of(enum TACInstrType kind, struct Val* dst, str
   instr->instr.tac_copy.dst = dst;
   instr->instr.tac_copy.src = src;
   return instr;
+}
+
+bool alu_op_is_set(enum ALUOp op) {
+  return op >= ALU_SET_E && op <= ALU_SET_BE;
+}
+
+enum ALUOp alu_set_op(enum TACCondition cond) {
+  return (enum ALUOp)(ALU_SET_E + (cond - CondE));
+}
+
+enum TACCondition alu_set_condition(enum ALUOp op) {
+  return (enum TACCondition)(CondE + (op - ALU_SET_E));
 }
 
 static struct TACInstr* tac_binary_of(enum ALUOp op, struct Val* dst,
@@ -1196,7 +1213,8 @@ struct TACInstrList stmt_to_TAC(struct Slice* func_name, struct Statement* stmt)
       if (stmt->statement.ret_stmt.expr != NULL){
         // A tail jump cannot bypass cleanup handlers for active locals.
         if (tail_calls_enabled && active_cleanup_count == 0 &&
-            stmt->statement.ret_stmt.expr->type == FUNCTION_CALL) {
+            stmt->statement.ret_stmt.expr->type == FUNCTION_CALL &&
+            call_builtin(stmt->statement.ret_stmt.expr) == NULL) {
           return call_to_TAC(func_name, stmt->statement.ret_stmt.expr, NULL, true);
         }
 
@@ -1748,34 +1766,20 @@ struct TACInstrList relational_to_TAC(struct Slice* func_name,
   struct TACInstrList right_instrs = expr_to_TAC_convert(func_name, right, right_val);
 
   struct Val* dst = make_temp(func_name, expr->value_type);
-  struct Slice* end_label = tac_make_label(func_name, "end");
 
   struct TACInstrList instrs = tac_instr_list(NULL);
 
   // AST:
   // (left op right) relational
   // TAC:
-  // Copy dst, 1
   // <left>
   // <right>
-  // CondJump <cond> left, right, end
-  // Copy dst, 0
-  // Label end
-  struct TACInstr* init_copy = tac_copy_of(TACCOPY, dst, tac_make_const(1, tac_builtin_type(INT_TYPE)));
-  tac_emit(&instrs, init_copy);
-
+  // Binary Set<cond> dst, left, right
   concat_TAC_instrs(&instrs, left_instrs);
   concat_TAC_instrs(&instrs, right_instrs);
 
-  struct TACInstr* cond_jump_instr = tac_cond_jump_of(relation_to_cond(op, left->value_type), left_val, right_val, end_label);
-
-  struct TACInstr* clear_copy = tac_copy_of(TACCOPY, dst, tac_make_const(0, tac_builtin_type(INT_TYPE)));
-
-  struct TACInstr* end_label_instr = tac_label_at(end_label);
-
-  tac_emit(&instrs, cond_jump_instr);
-  tac_emit(&instrs, clear_copy);
-  tac_emit(&instrs, end_label_instr);
+  enum TACCondition cond = relation_to_cond(op, left->value_type);
+  tac_emit(&instrs, tac_binary_of(alu_set_op(cond), dst, left_val, right_val));
 
   result->type = PLAIN_OPERAND;
   result->val = dst;
@@ -1783,10 +1787,54 @@ struct TACInstrList relational_to_TAC(struct Slice* func_name,
   return instrs;
 }
 
+// The compiler builtin a call expression invokes, or NULL for an ordinary
+// call. A builtin's name has no symbol table entry; a function the program
+// declared under the same name does, and is called normally.
+static const struct Builtin* call_builtin(const struct Expr* call) {
+  const struct Expr* callee = call->expr.fun_call_expr.func;
+  if (callee->type != VAR ||
+      symbol_table_get(global_symbol_table, callee->expr.var_expr.name) != NULL) {
+    return NULL;
+  }
+  return builtin_lookup(callee->expr.var_expr.name);
+}
+
 struct TACInstrList call_to_TAC(struct Slice* func_name, struct Expr* expr, struct ExprResult* result, bool is_tail_call) {
   struct Val* args = NULL;
   size_t num_args = 0;
   struct TACInstrList arg_instrs = args_to_TAC(func_name, expr->expr.fun_call_expr.args, &args, &num_args);
+
+  const struct Builtin* builtin = call_builtin(expr);
+  if (builtin != NULL) {
+    // AST:
+    // __builtin_op(arg0[, arg1])
+    // TAC:
+    // <arg0>[, <arg1>]
+    // Binary <op> dst, arg0, arg1      (one-argument ops: dst, 0, arg0)
+    // stmt_to_TAC never asks for a builtin as a tail call, since there is no
+    // call to jump to.
+    //
+    // Typechecking rejects a call with the wrong argument count, and every
+    // builtin takes one or two arguments, so anything else here is a compiler
+    // bug. args is NULL for an empty list, which this check also rules out.
+    if (num_args != builtin->num_args || (num_args != 1 && num_args != 2)) {
+      tac_error_at(expr->loc,
+                   "builtin %s takes %zu argument(s) and lowers one or two, "
+                   "but %zu reached TAC lowering",
+                   builtin->name, builtin->num_args, num_args);
+    }
+    struct Val* value = make_temp(func_name, expr->value_type);
+    struct Val* src1 = num_args == 2 ? &args[0] : tac_make_const(0, args[0].type);
+    struct Val* src2 = num_args == 2 ? &args[1] : &args[0];
+    struct TACInstrList instrs = tac_instr_list(NULL);
+    concat_TAC_instrs(&instrs, arg_instrs);
+    tac_emit(&instrs, tac_binary_of(builtin->op, value, src1, src2));
+    if (result != NULL) {
+      result->type = PLAIN_OPERAND;
+      result->val = value;
+    }
+    return instrs;
+  }
 
   struct Val* dst = NULL;
   if (expr->value_type->type != VOID_TYPE && !is_tail_call) {
@@ -2000,8 +2048,7 @@ static struct TACInstrList lower_binary_expr(struct Slice* func_name, struct Exp
     // <left>
     // CondJump <cond> left, 0, end
     // <right>
-    // CondJump <cond> right, 0, end
-    // Copy dst, <final>
+    // Binary SetNE dst, right, 0
     // Label end
     // Default result matches the short-circuit outcome before evaluating RHS.
     struct TACInstr* init_copy = tac_copy_of(TACCOPY, dst, tac_make_const(op != BOOL_AND, tac_builtin_type(INT_TYPE)));
@@ -2014,15 +2061,11 @@ static struct TACInstrList lower_binary_expr(struct Slice* func_name, struct Exp
     tac_emit(&instrs, jump_left);
     concat_TAC_instrs(&instrs, right_instrs);
 
-    struct TACInstr* jump_right = tac_cond_jump_of((op == BOOL_AND) ? CondE : CondNE, right_val, tac_make_const(0, right_val->type), end_label);
-
-    tac_emit(&instrs, jump_right);
-
-    struct TACInstr* final_copy = tac_copy_of(TACCOPY, dst, tac_make_const(op == BOOL_AND, tac_builtin_type(INT_TYPE)));
+    // Once the left side has not decided it, the result is whether the right
+    // side is nonzero, for && and || alike.
+    tac_emit(&instrs, tac_binary_of(ALU_SET_NE, dst, right_val, tac_make_const(0, right_val->type)));
 
     struct TACInstr* end_label_instr = tac_label_at(end_label);
-
-    tac_emit(&instrs, final_copy);
     tac_emit(&instrs, end_label_instr);
 
     result->type = PLAIN_OPERAND;
@@ -2368,10 +2411,6 @@ static struct TACInstrList lower_conditional_expr(struct Slice* func_name, struc
 
   struct TACInstrList instrs = tac_instr_list(NULL);
 
-  struct Val* cond_val = (struct Val*)arena_alloc(sizeof(struct Val));
-  struct TACInstrList cond_instrs = expr_to_TAC_convert(func_name, cond_expr->condition, cond_val);
-  concat_TAC_instrs(&instrs, cond_instrs);
-
   struct Val* left_val = (struct Val*)arena_alloc(sizeof(struct Val));
   struct TACInstrList left_instrs = expr_to_TAC_convert(func_name, cond_expr->left, left_val);
 
@@ -2385,8 +2424,7 @@ static struct TACInstrList lower_conditional_expr(struct Slice* func_name, struc
   // AST:
   // cond ? left : right
   // TAC:
-  // <cond>
-  // CondJump CondE cond, 0, else
+  // <cond, jumping to else when it is false>
   // <left>
   // Copy dst, left (if not void)
   // Jump end
@@ -2395,8 +2433,9 @@ static struct TACInstrList lower_conditional_expr(struct Slice* func_name, struc
   // Copy dst, right (if not void)
   // Label end
 
-  struct TACInstr* cond_jump_instr = tac_cond_jump_of(CondE, cond_val, tac_make_const(0, cond_val->type), else_label);
-  tac_emit(&instrs, cond_jump_instr);
+  // Branch on the condition directly, as an `if` does, instead of
+  // materializing it as 0 or 1 and testing that.
+  concat_TAC_instrs(&instrs, cond_to_TAC(func_name, cond_expr->condition, else_label, true));
 
   concat_TAC_instrs(&instrs, left_instrs);
 
@@ -2463,31 +2502,16 @@ static struct TACInstrList lower_unary_expr(struct Slice* func_name, struct Expr
     struct TACInstrList src_instrs = expr_to_TAC_convert(func_name, unary_expr->expr, src_val);
 
     struct Val* dst = make_temp(func_name, expr->value_type);
-    struct Slice* end_label = tac_make_label(func_name, "end");
 
     struct TACInstrList instrs = tac_instr_list(NULL);
 
     // AST:
     // !expr
     // TAC:
-    // Copy dst, 1
     // <expr>
-    // CondJump CondE src, 0, end
-    // Copy dst, 0
-    // Label end
-    struct TACInstr* init_copy = tac_copy_of(TACCOPY, dst, tac_make_const(1, tac_builtin_type(INT_TYPE)));
-    tac_emit(&instrs, init_copy);
+    // Binary SetE dst, src, 0
     concat_TAC_instrs(&instrs, src_instrs);
-
-    struct TACInstr* cond_jump_instr = tac_cond_jump_of(CondE, src_val, tac_make_const(0, src_val->type), end_label);
-
-    struct TACInstr* clear_copy = tac_copy_of(TACCOPY, dst, tac_make_const(0, tac_builtin_type(INT_TYPE)));
-
-    struct TACInstr* end_label_instr = tac_label_at(end_label);
-
-    tac_emit(&instrs, cond_jump_instr);
-    tac_emit(&instrs, clear_copy);
-    tac_emit(&instrs, end_label_instr);
+    tac_emit(&instrs, tac_binary_of(ALU_SET_E, dst, src_val, tac_make_const(0, src_val->type)));
 
     result->type = PLAIN_OPERAND;
     result->val = dst;
@@ -3178,8 +3202,7 @@ struct TACInstrList reverse_instr_list(struct TACInstrList src) {
   return reversed;
 }
 
-// Return the complementary branch condition for a TAC comparison.
-static enum TACCondition invert_tac_condition(enum TACCondition condition) {
+enum TACCondition invert_tac_condition(enum TACCondition condition) {
   switch (condition) {
     case CondE: return CondNE;
     case CondNE: return CondE;

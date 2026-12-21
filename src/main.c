@@ -23,6 +23,7 @@
 #include "asm_gen.h"
 #include "codegen.h"
 #include "regalloc.h"
+#include "if_convert.h"
 #include "machine_print.h"
 #include "arena.h"
 #include "source_location.h"
@@ -293,6 +294,7 @@ static const struct {
   {"-tail-call", offsetof(struct OptimizationOptions, tail_call_opt)},
   {"-inline", offsetof(struct OptimizationOptions, inline_opt)},
   {"-reg-alloc", offsetof(struct OptimizationOptions, reg_alloc)},
+  {"-if-convert", offsetof(struct OptimizationOptions, if_convert)},
 };
 
 #define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
@@ -650,6 +652,11 @@ int main(int argc, const char *const *const argv) {
     }
     // Instruction selection leaves pseudos; the allocator assigns some to
     // registers and assign_stack_slots places the rest in the frame.
+    // If-conversion matches pseudos, so it runs first; the operands of the
+    // Cmovs it creates are then allocated like any others.
+    if (cl.optimization.if_convert) {
+      convert_ifs_to_cmov(asm_prog);
+    }
     if (cl.optimization.reg_alloc) {
       allocate_registers(asm_prog);
     }

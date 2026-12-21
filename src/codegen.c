@@ -37,13 +37,6 @@ enum MemForm {
   MEM_LABEL,
 };
 
-// Builtin helper names referenced by codegen-generated call sequences.
-static struct Slice kBuiltinSmul = {"smul", 4};
-static struct Slice kBuiltinSdiv = {"sdiv", 4};
-static struct Slice kBuiltinSmod = {"smod", 4};
-static struct Slice kBuiltinUmul = {"umul", 4};
-static struct Slice kBuiltinUdiv = {"udiv", 4};
-static struct Slice kBuiltinUmod = {"umod", 4};
 static struct Slice kFunctionEpilogueLabel = {"Function Epilogue", 17};
 static struct Slice kFunctionPrologueLabel = {"Function Prologue", 17};
 static struct Slice kFunctionBodyLabel = {"Function Body", 13};
@@ -115,6 +108,8 @@ static bool is_encodable_imm(enum MachineInstrType type, int imm) {
     case MACHINE_SUBB:
     // `cmp rA, imm` is a sub with the arithmetic immediate.
     case MACHINE_CMP:
+    // `mul` is the only multiply/divide op with an immediate form.
+    case MACHINE_MUL:
       return fits_signed_bits(imm, kAluArithImmBits);
 
     // Bitwise: one byte at any of the four byte lanes.
@@ -414,6 +409,42 @@ static enum MachineInstrType cond_branch_op(const struct Emitter* e, enum TACCon
   return MACHINE_BR;
 }
 
+// Select the set<cc> that writes 1 when a preceding cmp satisfies cond.
+static enum MachineInstrType cond_set_op(const struct Emitter* e, enum TACCondition cond) {
+  switch (cond) {
+    case CondE:  return MACHINE_SETZ;
+    case CondNE: return MACHINE_SETNZ;
+    case CondG:  return MACHINE_SETG;
+    case CondGE: return MACHINE_SETGE;
+    case CondL:  return MACHINE_SETL;
+    case CondLE: return MACHINE_SETLE;
+    case CondA:  return MACHINE_SETA;
+    case CondAE: return MACHINE_SETAE;
+    case CondB:  return MACHINE_SETB;
+    case CondBE: return MACHINE_SETBE;
+  }
+  codegen_errorf(e, "unknown condition %d; expected TAC CondE..CondBE", (int)cond);
+  return MACHINE_SETZ;
+}
+
+// Select the cmov<cc> that moves when a preceding cmp satisfies cond.
+static enum MachineInstrType cond_cmov_op(const struct Emitter* e, enum TACCondition cond) {
+  switch (cond) {
+    case CondE:  return MACHINE_CMOVZ;
+    case CondNE: return MACHINE_CMOVNZ;
+    case CondG:  return MACHINE_CMOVG;
+    case CondGE: return MACHINE_CMOVGE;
+    case CondL:  return MACHINE_CMOVL;
+    case CondLE: return MACHINE_CMOVLE;
+    case CondA:  return MACHINE_CMOVA;
+    case CondAE: return MACHINE_CMOVAE;
+    case CondB:  return MACHINE_CMOVB;
+    case CondBE: return MACHINE_CMOVBE;
+  }
+  codegen_errorf(e, "unknown condition %d; expected TAC CondE..CondBE", (int)cond);
+  return MACHINE_CMOVZ;
+}
+
 // ---------------------------------------------------------------------------
 // Operand access
 // ---------------------------------------------------------------------------
@@ -478,7 +509,8 @@ static void emit_store_base(struct Emitter* e, enum MachineInstrType type, enum 
 // Make opr's value available in a register and return that register. A Reg
 // operand already is one: its own register is returned and nothing is
 // emitted, so callers that need the value in dst_reg specifically must move
-// it themselves. Every other operand is loaded into dst_reg. keep_reg names a
+// it themselves. A literal zero is likewise read from r0, which is hardwired
+// to zero. Every other operand is loaded into dst_reg. keep_reg names a
 // scratch register holding a live value that must survive (R0 if none); a
 // Memory operand with a far offset needs an address temporary, the scratch
 // register other than keep_reg. Data operands are a single PC-relative load
@@ -489,6 +521,9 @@ static enum Reg load_operand(struct Emitter* e, const struct Operand* opr,
     case OPERAND_REG:
       return opr->op.reg.reg;
     case OPERAND_LIT:
+      if (opr->op.lit.value == 0) {
+        return R0;
+      }
       emit_movi_imm(e, dst_reg, opr->op.lit.value);
       return dst_reg;
     case OPERAND_MEMORY:
@@ -538,37 +573,6 @@ static void store_operand(struct Emitter* e, const struct Operand* dst, enum Reg
 // ---------------------------------------------------------------------------
 // Control-flow sequences
 // ---------------------------------------------------------------------------
-
-// Call a two-argument builtin: move src_a to r1 and src_b to r2, call, and
-// copy the result from r1 to dst_reg. The two moves form a parallel copy, so
-// they are ordered to never overwrite a source before it is read: if src_b
-// is in r1, r2 is written first, and if the sources sit in each other's
-// argument register they are swapped through scratch A, which cannot hold
-// either (both are r1/r2). The helpers modify only r1-r8 (docs/abi.md).
-static void emit_builtin_call(struct Emitter* e, struct Slice* label, enum Reg dst_reg,
-                              enum Reg src_a, enum Reg src_b) {
-  if (src_a == R2 && src_b == R1) {
-    emit_reg2(e, MACHINE_MOV, kScratchRegA, R1);
-    emit_reg2(e, MACHINE_MOV, R1, R2);
-    emit_reg2(e, MACHINE_MOV, R2, kScratchRegA);
-  } else if (src_b == R1) {
-    emit_reg2(e, MACHINE_MOV, R2, src_b);
-    if (src_a != R1) {
-      emit_reg2(e, MACHINE_MOV, R1, src_a);
-    }
-  } else {
-    if (src_a != R1) {
-      emit_reg2(e, MACHINE_MOV, R1, src_a);
-    }
-    if (src_b != R2) {
-      emit_reg2(e, MACHINE_MOV, R2, src_b);
-    }
-  }
-  emit_target(e, MACHINE_CALL, label, 0);
-  if (dst_reg != R1) {
-    emit_reg2(e, MACHINE_MOV, dst_reg, R1);
-  }
-}
 
 // A leaf function that never touches bp can skip the frame entirely: ra is
 // never overwritten and nothing is addressed relative to bp. Saving
@@ -678,11 +682,11 @@ static void lower_mov(struct Emitter* e, const struct AsmMov* mov) {
     return;
   }
 
-  // Neither side is a register: stage the value through scratch A. Address
-  // bases are never scratch registers, so loading the value cannot clobber
-  // the destination's base, and storing it borrows scratch B if needed.
-  load_operand(e, src, kScratchRegA, R0);
-  store_operand(e, dst, kScratchRegA);
+  // Neither side is a register: stage the value through scratch A (a literal
+  // zero is stored straight from r0). Address bases are never scratch
+  // registers, so loading the value cannot clobber the destination's base,
+  // and storing it borrows scratch B if needed.
+  store_operand(e, dst, load_operand(e, src, kScratchRegA, R0));
 }
 
 // Compute the address of a Memory or Data operand into a register or a word slot.
@@ -733,11 +737,41 @@ static void lower_cond_jump(struct Emitter* e, const struct AsmCondJump* jump) {
   emit_target(e, cond_branch_op(e, jump->cond), jump->label, 0);
 }
 
+// Lower `if (cmp1 <cond> cmp2) dst = src`. When dst is in a register and src
+// is a register or zero, this is `cmp` + `cmov<cc>`: the compare operands are
+// loaded first, so nothing comes between the two and the flags survive.
+// Otherwise dst or src was spilled, and reaching a far frame slot would need
+// arithmetic that clobbers the flags, so the move is an ordinary Mov with a
+// branch around it to skip_label, which follows this instruction.
+static void lower_cmov(struct Emitter* e, const struct AsmCmov* cmov) {
+  const struct Operand* dst = cmov->dst;
+  const struct Operand* src = cmov->src;
+  if (dst == NULL || src == NULL || cmov->cmp1 == NULL || cmov->cmp2 == NULL ||
+      cmov->skip_label == NULL) {
+    codegen_errorf(e, "Cmov is missing an operand or its skip label; "
+                   "if-conversion must set cmp1, cmp2, dst, src, and skip_label");
+  }
+  enum Reg cmp_a = load_operand(e, cmov->cmp1, kScratchRegA, R0);
+  enum Reg cmp_b = load_operand(e, cmov->cmp2, kScratchRegB, cmp_a);
+  emit_reg2(e, MACHINE_CMP, cmp_a, cmp_b);
+
+  bool src_in_reg = src->type == OPERAND_REG ||
+                    (src->type == OPERAND_LIT && src->op.lit.value == 0);
+  if (dst->type == OPERAND_REG && src_in_reg) {
+    enum Reg src_reg = src->type == OPERAND_REG ? src->op.reg.reg : R0;
+    emit_reg2(e, cond_cmov_op(e, cmov->cond), dst->op.reg.reg, src_reg);
+    return;
+  }
+  emit_target(e, cond_branch_op(e, invert_tac_condition(cmov->cond)), cmov->skip_label, 0);
+  struct AsmMov mov = { .dst = cmov->dst, .src = cmov->src };
+  lower_mov(e, &mov);
+}
+
 // Emit an ALU operation on src_reg_a and src_reg_b with the result in dst_reg.
-// dst_reg may equal either source. Operations with no single machine
-// instruction call a builtin helper, which may modify r1-r8 (docs/abi.md).
-// The set of builtin ops must match alu_op_needs_builtin_call in asm_gen.c,
-// which leaf detection and liveness rely on.
+// dst_reg may equal either source. Every op is one machine instruction. The
+// low 32 bits of a product do not depend on signedness, so both multiplies
+// are `mul`; divide and modulo pick the signed or unsigned instruction, whose
+// results for a zero divisor are defined by docs/ISA.md ("Divide").
 static void emit_binary_reg_op(struct Emitter* e, enum ALUOp op, enum Reg dst_reg, enum Reg src_reg_a, enum Reg src_reg_b) {
   switch (op) {
     case ALU_ADD:
@@ -758,12 +792,22 @@ static void emit_binary_reg_op(struct Emitter* e, enum ALUOp op, enum Reg dst_re
     case ALU_MOV:
       emit_reg2(e, MACHINE_MOV, dst_reg, src_reg_b);
       return;
-    case ALU_SMUL: emit_builtin_call(e, &kBuiltinSmul, dst_reg, src_reg_a, src_reg_b); return;
-    case ALU_SDIV: emit_builtin_call(e, &kBuiltinSdiv, dst_reg, src_reg_a, src_reg_b); return;
-    case ALU_SMOD: emit_builtin_call(e, &kBuiltinSmod, dst_reg, src_reg_a, src_reg_b); return;
-    case ALU_UMUL: emit_builtin_call(e, &kBuiltinUmul, dst_reg, src_reg_a, src_reg_b); return;
-    case ALU_UDIV: emit_builtin_call(e, &kBuiltinUdiv, dst_reg, src_reg_a, src_reg_b); return;
-    case ALU_UMOD: emit_builtin_call(e, &kBuiltinUmod, dst_reg, src_reg_a, src_reg_b); return;
+    case ALU_SMUL:
+    case ALU_UMUL:
+      emit_alu_rrr(e, MACHINE_MUL, dst_reg, src_reg_a, src_reg_b);
+      return;
+    case ALU_SDIV:
+      emit_alu_rrr(e, MACHINE_DIV, dst_reg, src_reg_a, src_reg_b);
+      return;
+    case ALU_UDIV:
+      emit_alu_rrr(e, MACHINE_DIVU, dst_reg, src_reg_a, src_reg_b);
+      return;
+    case ALU_SMOD:
+      emit_alu_rrr(e, MACHINE_MOD, dst_reg, src_reg_a, src_reg_b);
+      return;
+    case ALU_UMOD:
+      emit_alu_rrr(e, MACHINE_MODU, dst_reg, src_reg_a, src_reg_b);
+      return;
     case ALU_LSL:
     case ALU_ASL:
       emit_alu_rrr(e, MACHINE_LSL, dst_reg, src_reg_a, src_reg_b);
@@ -774,15 +818,45 @@ static void emit_binary_reg_op(struct Emitter* e, enum ALUOp op, enum Reg dst_re
     case ALU_ASR:
       emit_alu_rrr(e, MACHINE_ASR, dst_reg, src_reg_a, src_reg_b);
       return;
+    case ALU_SET_E:
+    case ALU_SET_NE:
+    case ALU_SET_G:
+    case ALU_SET_GE:
+    case ALU_SET_L:
+    case ALU_SET_LE:
+    case ALU_SET_A:
+    case ALU_SET_AE:
+    case ALU_SET_B:
+    case ALU_SET_BE:
+      // set<cc> does not read its register, so dst_reg may be a source.
+      emit_reg2(e, MACHINE_CMP, src_reg_a, src_reg_b);
+      emit_reg1(e, cond_set_op(e, alu_set_condition(op)), dst_reg);
+      return;
+    case ALU_MULH:
+      emit_alu_rrr(e, MACHINE_MULH, dst_reg, src_reg_a, src_reg_b);
+      return;
+    case ALU_MULHU:
+      emit_alu_rrr(e, MACHINE_MULHU, dst_reg, src_reg_a, src_reg_b);
+      return;
+    // The bit counts read only their second operand.
+    case ALU_CLZ:
+      emit_reg2(e, MACHINE_CLZ, dst_reg, src_reg_b);
+      return;
+    case ALU_CTZ:
+      emit_reg2(e, MACHINE_CTZ, dst_reg, src_reg_b);
+      return;
+    case ALU_POPCOUNT:
+      emit_reg2(e, MACHINE_POPC, dst_reg, src_reg_b);
+      return;
     default:
       codegen_errorf(e, "unknown ALU op %d; expected a defined ALU_* variant", (int)op);
   }
 }
 
 // Choose the machine instruction and immediate that compute `x <op> imm` in
-// one instruction. Returns false if op has no immediate form (multiply,
-// divide, modulo are builtin calls; ALU_MOV lowers to movi instead) or if imm
-// does not fit the chosen instruction's encoding.
+// one instruction. Returns false if op has no immediate form (divide and
+// modulo take registers only; ALU_MOV lowers to movi instead) or if imm does
+// not fit the chosen instruction's encoding.
 static bool binary_imm_form(enum ALUOp op, int imm, enum MachineInstrType* type, int* encoded_imm) {
   *encoded_imm = imm;
   switch (op) {
@@ -804,13 +878,31 @@ static bool binary_imm_form(enum ALUOp op, int imm, enum MachineInstrType* type,
     case ALU_ASL: *type = MACHINE_LSL; break;
     case ALU_LSR: *type = MACHINE_LSR; break;
     case ALU_ASR: *type = MACHINE_ASR; break;
-    case ALU_MOV:
     case ALU_SMUL:
+    case ALU_UMUL: *type = MACHINE_MUL; break;
+    case ALU_MOV:
     case ALU_SDIV:
     case ALU_SMOD:
-    case ALU_UMUL:
     case ALU_UDIV:
     case ALU_UMOD:
+    // `cmp rA, imm` computes imm - rA, the reverse of the comparison, so the
+    // comparison ops take their right operand in a register.
+    case ALU_SET_E:
+    case ALU_SET_NE:
+    case ALU_SET_G:
+    case ALU_SET_GE:
+    case ALU_SET_L:
+    case ALU_SET_LE:
+    case ALU_SET_A:
+    case ALU_SET_AE:
+    case ALU_SET_B:
+    case ALU_SET_BE:
+    // The builtin ops have register forms only.
+    case ALU_MULH:
+    case ALU_MULHU:
+    case ALU_CLZ:
+    case ALU_CTZ:
+    case ALU_POPCOUNT:
       return false;
   }
   return is_encodable_imm(*type, *encoded_imm);
@@ -1065,6 +1157,9 @@ static void lower_instr(struct Emitter* e, struct AsmInstr* cur) {
     case ASM_STORE:
     case ASM_VOLATILE_STORE:
       lower_store(e, cur);
+      break;
+    case ASM_CMOV:
+      lower_cmov(e, &cur->instr.asm_cmov);
       break;
     case ASM_VOLATILE_READ:
     case ASM_VOLATILE_WRITE:

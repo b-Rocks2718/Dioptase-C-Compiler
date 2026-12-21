@@ -20,6 +20,8 @@ struct OptimizationOptions {
 
   // low-level optimizations
   bool reg_alloc;
+  // Conditional moves and jump merging on the ASM IR (if_convert.h).
+  bool if_convert;
 };
 
 // Apply enabled body optimizations to every function until reaching a fixed

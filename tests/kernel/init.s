@@ -12,7 +12,7 @@ _start:
   mov  r1, cid # get core id
   movi r2, KERNEL_STACK_SIZE
   movi sp, KERNEL_STACK_TOP
-  call umul
+  mul  r1, r1, r2
   sub  sp, sp, r1
 
   call main

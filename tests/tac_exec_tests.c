@@ -83,6 +83,8 @@ static bool tac_exec_parse_optimization_options(int argc,
       options->inline_opt = true;
     } else if (strcmp(arg, "-reg-alloc") == 0) {
       options->reg_alloc = true;
+    } else if (strcmp(arg, "-if-convert") == 0) {
+      options->if_convert = true;
     } else if (strcmp(arg, "-opt") == 0) {
       options->constant_fold = true;
       options->dead_code_elim = true;
@@ -91,6 +93,7 @@ static bool tac_exec_parse_optimization_options(int argc,
       options->tail_call_opt = true;
       options->inline_opt = true;
       options->reg_alloc = true;
+      options->if_convert = true;
     } else {
       fprintf(stderr, "TAC exec tests: unsupported optimization flag '%s'\n", arg);
       return false;
