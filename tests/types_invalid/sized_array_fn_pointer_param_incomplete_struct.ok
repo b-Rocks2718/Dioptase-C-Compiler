@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/sized_array_fn_pointer_param_incomplete_struct.c:4:9: invalid type for variable visit

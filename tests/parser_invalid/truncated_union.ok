@@ -1,0 +1,1 @@
+Parse error at tests/parser_invalid/truncated_union.c:4:25: expected '}' after union member declarations

@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/array_fn_pointer_param_inner_no_size.c:2:21: array parameter leaves out a size other than its first: only the outermost '[]' of a parameter may be empty
+Parse error at tests/parser_invalid/array_fn_pointer_param_inner_no_size.c:2:21: unexpected token

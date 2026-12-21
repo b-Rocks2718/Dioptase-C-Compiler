@@ -1,0 +1,1 @@
+Parse error at tests/parser_invalid/hex_escape_too_large_string.c:4:27: hex escape exceeds byte value 0xff

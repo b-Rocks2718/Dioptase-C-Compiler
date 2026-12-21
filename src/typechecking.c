@@ -29,6 +29,14 @@ struct Type kVoidType = { .type = VOID_TYPE };
 
 static bool typecheck_had_error;
 
+// Apply the integer promotions to the integer operand of pointer arithmetic
+// (C11 6.5.6p8 scales the promoted value by the pointee size). Without the
+// cast, TAC lowering would scale the offset in the operand's own type, so a
+// char or short offset whose scaled value does not fit that type would wrap.
+static void promote_pointer_offset(struct Expr** offset) {
+  convert_expr_type(offset, promote_integer_type(unqualify_type((*offset)->value_type)));
+}
+
 // Identify compound assignment operators.
 // Returns true for +=, -=, etc.
 static bool is_compound_assign_op(enum BinOp op) {
@@ -500,7 +508,7 @@ static void decay_param_array_types(struct FunctionDclr* func_dclr) {
 bool typecheck_func(struct FunctionDclr* func_dclr) {
   // Parameters share the same symbol table as the body in this pass.
   // typecheck them before decaying array types, so that incomplete array
-  if (!typecheck_params(func_dclr->params)) {
+  if (!typecheck_params(func_dclr)) {
     return false;
   }
 
@@ -673,9 +681,24 @@ static bool typecheck_condition(struct Expr** condition, const char* statement) 
 
 // Typecheck and register each function parameter.
 // Returns true on success; false on any type error.
-bool typecheck_params(struct ParamList* params) {
-  struct ParamList* cur = params;
-  while (cur != NULL) {
+// Report `problem` for one parameter of func_dclr: by name at the name, or,
+// for a parameter without one, by its 1-based position at the function's name.
+static void param_type_error(struct FunctionDclr* func_dclr, struct ParamList* param,
+                             int position, const char* problem) {
+  if (param->param.source_name != NULL) {
+    type_error_at(param->param.source_name->start, "%s function parameter %.*s",
+                  problem, (int)param->param.source_name->len,
+                  param->param.source_name->start);
+  } else {
+    type_error_at(func_dclr->name->start, "%s parameter %d of function %.*s",
+                  problem, position, (int)func_dclr->name->len, func_dclr->name->start);
+  }
+}
+
+bool typecheck_params(struct FunctionDclr* func_dclr) {
+  int position = 1;
+  for (struct ParamList* cur = func_dclr->params; cur != NULL;
+       cur = cur->next, position++) {
     // ensure each parameter has no initializer
     if (cur->param.init != NULL) {
       type_error_at(cur->param.source_name->start,
@@ -685,19 +708,30 @@ bool typecheck_params(struct ParamList* params) {
     }
 
     if (!is_valid_type_specifier(cur->param.type)) {
-      type_error_at(cur->param.source_name->start,
-                    "invalid type specifier for function parameter %.*s",
-                    (int)cur->param.source_name->len, cur->param.source_name->start);
+      param_type_error(func_dclr, cur, position, "invalid type specifier for");
       return false;
     }
 
     // `(void)` alone is parsed as an empty list, so any void-typed parameter
     // here names an object of type void.
     if (cur->param.type->type == VOID_TYPE) {
-      type_error_at(cur->param.source_name->start,
-                    "function parameter %.*s cannot have type void",
-                    (int)cur->param.source_name->len, cur->param.source_name->start);
+      if (cur->param.source_name != NULL) {
+        type_error_at(cur->param.source_name->start,
+                      "function parameter %.*s cannot have type void",
+                      (int)cur->param.source_name->len, cur->param.source_name->start);
+      } else {
+        type_error_at(func_dclr->name->start,
+                      "parameter %d of function %.*s cannot have type void: "
+                      "'void' is a whole parameter list only when it stands alone",
+                      position, (int)func_dclr->name->len, func_dclr->name->start);
+      }
       return false;
+    }
+
+    // A parameter without a name declares no object: identifier resolution
+    // has made sure this is not a definition, so no body can refer to it.
+    if (cur->param.name == NULL) {
+      continue;
     }
 
     // Add parameters as locals so body expressions can reference them.
@@ -707,8 +741,6 @@ bool typecheck_params(struct ParamList* params) {
     attrs->storage = NONE; // parameters have no storage class
     attrs->cleanup_handler = NULL;
     symbol_table_insert(global_symbol_table, cur->param.name, cur->param.type, attrs);
-
-    cur = cur->next;
   }
   return true;
 }
@@ -1680,6 +1712,7 @@ bool typecheck_expr(struct Expr* expr) {
                           "type and an integer operand");
             return false;
           }
+          promote_pointer_offset(&bin_expr->right);
           expr->value_type = left_type;
           return true;
         }
@@ -1768,6 +1801,7 @@ bool typecheck_expr(struct Expr* expr) {
           return true;
         } else if ((is_arithmetic_type(left_type) && is_pointer_to_complete_type(right_type)) ||
                    (is_pointer_to_complete_type(left_type) && is_arithmetic_type(right_type))) {
+          promote_pointer_offset(is_pointer_type(left_type) ? &bin_expr->right : &bin_expr->left);
           expr->value_type = unqualify_type(is_pointer_type(left_type) ? left_type : right_type);
           return true;
         } else {
@@ -1784,6 +1818,7 @@ bool typecheck_expr(struct Expr* expr) {
           return true;
         } else if (is_pointer_to_complete_type(left_type) && is_arithmetic_type(right_type)) {
           // Pointer minus integer yields a pointer.
+          promote_pointer_offset(&bin_expr->right);
           expr->value_type = unqualify_type(left_type);
           return true;
         } else {
@@ -2665,6 +2700,12 @@ bool is_valid_type_specifier(struct Type* type) {
       return is_valid_type_specifier(type->type_data.fun_type.return_type);
     }
     case POINTER_TYPE: {
+      // A parameter written `T name[]` arrives as this pointer (types.h):
+      // its element type must be complete, as an array's must.
+      if (type->type_data.pointer_type.from_array_param &&
+          !is_complete_type(type->type_data.pointer_type.referenced_type)) {
+        return false;
+      }
       // recursively check referenced type
       return is_valid_type_specifier(type->type_data.pointer_type.referenced_type);
     }

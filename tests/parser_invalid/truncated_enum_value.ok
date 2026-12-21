@@ -1,0 +1,2 @@
+Parse error at tests/parser_invalid/truncated_enum_value.c:3:18: expected constant expression for enumerator value
+Parse error at tests/parser_invalid/truncated_enum_value.c:3:18: expected at least one enumerator

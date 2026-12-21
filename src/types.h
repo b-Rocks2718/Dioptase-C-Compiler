@@ -40,7 +40,22 @@ struct FunType {
 // Identify the type referenced by a pointer.
 struct PointerType {
   struct Type* referenced_type;
+  // Set on the pointer the parser gives a parameter written `T name[]`. Such
+  // a parameter was declared as an array of T, so T has to be a type an array
+  // can hold, which is more than a pointer asks of its target: `void *p` is
+  // a parameter and `void a[]` is not. is_valid_type_specifier checks T for
+  // this pointer as it does for the array of a parameter written `T name[3]`.
+  bool from_array_param;
 };
+
+// The element count the parser records for `[]`, a size left out. It never
+// leaves the parser: an object declared that way takes its size from its
+// initializer and a parameter declared that way becomes a pointer before the
+// declaration is returned, and anywhere else `[]` is reported as an error.
+// Later passes therefore only see arrays with a real count. A size that is
+// written out and equals this value is rejected as too large, which it is
+// for any array, so a written size is never taken for one left out.
+#define ARRAY_SIZE_UNSPECIFIED ((size_t)-1)
 
 // Describe an array's element type and element count.
 struct ArrayType {

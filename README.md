@@ -92,8 +92,16 @@ Supported:
 - Type qualifiers: `const` and `volatile` on objects, pointers, aggregates, and parameters
 - Storage classes: `static`, `extern`
 - Declarations: global and local variables, function declarations/definitions
+  - a function declaration without a body may leave parameter names out
+    (`int add(int, int);`); a definition must name every parameter
+  - an array's first size may be left out when its initializer gives it:
+    `int a[] = {1, 2, 3};` has three elements and `char s[] = "hi";` has three
+    chars; a parameter written `T a[]` is a pointer to `T`. Each item of the
+    list is one element, so the rows of `int a[][2]` must be braced
 - Expressions:
-  - literals: decimal and `0x` hex integers
+  - literals: decimal and `0x` hex integers; character and string literals
+    with the simple escapes, `\x` hex escapes, and octal escapes of one to
+    three digits (`'\101'`, `"\033[0m"`), each limited to one byte
   - variables, assignments (`=`, compound assignments)
   - unary: `-`, `~`, `!`, `&`, `*`, `+`, pre/post `++` and `--`
   - binary: `+`, `-`, `*`, `/`, `%`, shifts, bitwise ops, boolean ops, comparisons, and member access operators  
@@ -111,6 +119,14 @@ Limitations:
 - No `typedef`
 - No variadic functions
 - No inline assembly
+- An array size must be an integer literal once macros are expanded, not an
+  expression such as `2 * N`
+- No incomplete array types: `extern int a[];`, a flexible array member
+  (`char tail[];` at the end of a struct), and a pointer to an array without
+  a size (`int (*p)[];`) must be given a size
+- No brace elision in initializers (`int a[2][2] = {1, 2, 3, 4};`), no
+  designated initializers, and no braces around a string that initializes a
+  char array (`char s[] = {"abc"};`)
 
 ### Builtins
 
