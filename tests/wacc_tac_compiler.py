@@ -27,6 +27,7 @@ EXIT_PREPROCESS_FAILED = 67
 IGNORED_FLAGS = {"-lm"}
 UNSUPPORTED_FLAGS = {"-S", "--lex", "--parse", "--validate", "--tacky", "--codegen"}
 COMPILER_ONLY_FLAGS = {
+    "-common-subexpr",
     "-constant-fold",
     "-copy-prop",
     "-dead-code",

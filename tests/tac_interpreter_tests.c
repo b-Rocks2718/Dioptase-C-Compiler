@@ -5,6 +5,7 @@
 #include "optimization.h"
 #include "slice.h"
 #include "constant_fold.h"
+#include "common_subexpr.h"
 #include "inlining.h"
 
 #include <stdbool.h>
@@ -1481,6 +1482,127 @@ static bool tac_test_copy_prop_args_copy_on_write(void) {
   return ok;
 }
 
+// Make instr the Binary `dst = src1 + src2` and link it after prev.
+static void tac_init_add(struct TACInstr* instr, struct TACInstr* prev,
+                         struct Val* dst, struct Val* src1, struct Val* src2) {
+  tac_init_instr(instr, TACBINARY);
+  instr->instr.tac_binary.alu_op = ALU_ADD;
+  instr->instr.tac_binary.dst = dst;
+  instr->instr.tac_binary.src1 = src1;
+  instr->instr.tac_binary.src2 = src2;
+  if (prev != NULL) {
+    tac_link_instr(prev, instr);
+  }
+}
+
+/*
+Common-subexpression elimination must not reuse a result that has been
+assigned since it was computed, or one that holds the expression as another
+type.
+
+Compiled C never has these shapes on one straight-line path (a temporary is
+assigned once, and every Val of a variable carries the variable's type), so
+tests/exec/common_subexpr.c cannot reach them and the TAC is built by hand.
+
+TAC (n is a char; c is read as an int except where marked):
+  t = a + b
+  t = 0
+  u = a + b        t no longer holds a + b: stays a Binary
+  n = a + c
+  v = a + c        n holds only a byte of a + c: stays a Binary
+  w = b + c
+  x = b + (char)c  a different value from b + c: stays a Binary
+  y = a + b        u still holds a + b: becomes Copy y, u
+  return y
+*/
+static bool tac_test_common_subexpr_stale_results(void) {
+  struct Slice a_name = tac_slice_literal("a");
+  struct Slice b_name = tac_slice_literal("b");
+  struct Slice c_name = tac_slice_literal("c");
+  struct Slice t_name = tac_slice_literal("t");
+  struct Slice u_name = tac_slice_literal("u");
+  struct Slice n_name = tac_slice_literal("n");
+  struct Slice v_name = tac_slice_literal("v");
+  struct Slice w_name = tac_slice_literal("w");
+  struct Slice x_name = tac_slice_literal("x");
+  struct Slice y_name = tac_slice_literal("y");
+  struct Val a = tac_val_var(&a_name, &kTestIntType);
+  struct Val b = tac_val_var(&b_name, &kTestIntType);
+  struct Val c = tac_val_var(&c_name, &kTestIntType);
+  struct Val c_as_char = tac_val_var(&c_name, &kTestCharType);
+  struct Val t = tac_val_var(&t_name, &kTestIntType);
+  struct Val u = tac_val_var(&u_name, &kTestIntType);
+  struct Val n = tac_val_var(&n_name, &kTestCharType);
+  struct Val v = tac_val_var(&v_name, &kTestIntType);
+  struct Val w = tac_val_var(&w_name, &kTestIntType);
+  struct Val x = tac_val_var(&x_name, &kTestIntType);
+  struct Val y = tac_val_var(&y_name, &kTestIntType);
+  struct Val zero = tac_val_const(0, &kTestIntType);
+  enum { kNumInstrs = 9 };
+  struct TACInstr instrs[kNumInstrs];
+  struct SliceList no_aliased = {NULL, NULL};
+  bool ok = true;
+
+  arena_init(1024);
+  tac_init_add(&instrs[0], NULL, &t, &a, &b);
+  tac_init_instr(&instrs[1], TACCOPY);
+  instrs[1].instr.tac_copy.dst = &t;
+  instrs[1].instr.tac_copy.src = &zero;
+  tac_link_instr(&instrs[0], &instrs[1]);
+  tac_init_add(&instrs[2], &instrs[1], &u, &a, &b);
+  tac_init_add(&instrs[3], &instrs[2], &n, &a, &c);
+  tac_init_add(&instrs[4], &instrs[3], &v, &a, &c);
+  tac_init_add(&instrs[5], &instrs[4], &w, &b, &c);
+  tac_init_add(&instrs[6], &instrs[5], &x, &b, &c_as_char);
+  tac_init_add(&instrs[7], &instrs[6], &y, &a, &b);
+  tac_init_instr(&instrs[8], TACRETURN);
+  instrs[8].instr.tac_return.src = &y;
+  tac_link_instr(&instrs[7], &instrs[8]);
+
+  struct CFG* cfg = common_subexpr_elim(build_cfg(&instrs[0]), no_aliased);
+  struct TACInstr* out[kNumInstrs] = {NULL};
+  size_t num_out = 0;
+  for (unsigned i = 0; i < cfg->num_nodes; i++) {
+    for (struct TACInstr* instr = cfg->nodes[i]->body.head; instr != NULL; instr = instr->next) {
+      if (num_out < kNumInstrs) {
+        out[num_out] = instr;
+      }
+      num_out++;
+    }
+  }
+
+  if (num_out != kNumInstrs) {
+    printf("common_subexpr test failed: the pass must keep all %d instructions, found %zu\n",
+           kNumInstrs, num_out);
+    arena_destroy();
+    return false;
+  }
+  if (out[2]->type != TACBINARY) {
+    printf("common_subexpr test failed: u = a + b was taken from t, "
+           "but t was assigned 0 after it held a + b\n");
+    ok = false;
+  }
+  if (out[4]->type != TACBINARY) {
+    printf("common_subexpr test failed: the int v = a + c was taken from the char n, "
+           "which holds only the low byte of the sum\n");
+    ok = false;
+  }
+  if (out[6]->type != TACBINARY) {
+    printf("common_subexpr test failed: b + c with c read as a char was taken from "
+           "the result of b + c with c read as an int\n");
+    ok = false;
+  }
+  if (out[7]->type != TACCOPY ||
+      !compare_slice_to_slice(out[7]->instr.tac_copy.src->val.var_name, &u_name)) {
+    printf("common_subexpr test failed: y = a + b should become Copy y, u, "
+           "because u still holds a + b\n");
+    ok = false;
+  }
+
+  arena_destroy();
+  return ok;
+}
+
 /*
 Inlining must remap operands without changing the retained callee body.
 
@@ -1809,6 +1931,8 @@ int main(void) {
   ok = tac_test_copy_is_type_safe() && ok;
   printf("- tac_test_copy_prop_args_copy_on_write\n");
   ok = tac_test_copy_prop_args_copy_on_write() && ok;
+  printf("- tac_test_common_subexpr_stale_results\n");
+  ok = tac_test_common_subexpr_stale_results() && ok;
   printf("- tac_test_inlining_operands_copy_on_write\n");
   ok = tac_test_inlining_operands_copy_on_write() && ok;
   printf("- tac_test_call_graph_inline_size_limit\n");

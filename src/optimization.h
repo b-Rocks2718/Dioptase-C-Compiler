@@ -12,6 +12,7 @@ struct OptimizationOptions {
   bool constant_fold;
   bool dead_code_elim;
   bool copy_prop;
+  bool common_subexpr_elim;
   bool dead_store_elim;
   bool tail_call_opt;
 

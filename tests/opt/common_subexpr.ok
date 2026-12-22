@@ -1,0 +1,427 @@
+Key: inside_if
+  Type: func(ret_type=int, param_types=[int, int, int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: across_call.tmp.9
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: across_call
+  Type: func(ret_type=int, param_types=[int, int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: commuted.tmp.3
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: commuted.tmp.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: commuted.tmp.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: first.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: skip.6
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: across_call.tmp.10
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: across_call.tmp.11
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: across_call.tmp.12
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: a.0
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: a.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: a.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: callee
+  Type: func(ret_type=int, param_types=[])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: a.8
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: repeated.tmp.0
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: repeated.tmp.1
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: repeated.tmp.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: b.1
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: b.3
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: b.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: b.9
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: first.10
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: inside_if.tmp.6
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: inside_if.tmp.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: inside_if.tmp.8
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: repeated
+  Type: func(ret_type=int, param_types=[int, int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: commuted
+  Type: func(ret_type=int, param_types=[int, int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+TACProg
+    Func callee global
+        Params: <none>
+        Body:
+            Return Const(1)
+            Return Const(0)
+    Func repeated global
+        Params: a.0, b.1
+        Body:
+            Binary SmulOp Var(repeated.tmp.0), Var(a.0), Var(b.1)
+            Copy Var(repeated.tmp.1), Var(repeated.tmp.0)
+            Binary AddOp Var(repeated.tmp.2), Var(repeated.tmp.0), Var(repeated.tmp.1)
+            Return Var(repeated.tmp.2)
+            Return Const(0)
+    Func commuted global
+        Params: a.2, b.3
+        Body:
+            Binary AddOp Var(commuted.tmp.3), Var(a.2), Var(b.3)
+            Copy Var(commuted.tmp.4), Var(commuted.tmp.3)
+            Binary SmulOp Var(commuted.tmp.5), Var(commuted.tmp.3), Var(commuted.tmp.4)
+            Return Var(commuted.tmp.5)
+            Return Const(0)
+    Func inside_if global
+        Params: a.4, b.5, skip.6
+        Body:
+            Binary SmulOp Var(inside_if.tmp.6), Var(a.4), Var(b.5)
+            Copy Var(first.7), Var(inside_if.tmp.6)
+            CondJump CondNE Var(skip.6), Const(0), inside_if.end.0
+            Copy Var(inside_if.tmp.7), Var(inside_if.tmp.6)
+            Binary AddOp Var(inside_if.tmp.8), Var(first.7), Var(inside_if.tmp.7)
+            Copy Var(first.7), Var(inside_if.tmp.8)
+            Label inside_if.end.0
+            Return Var(first.7)
+            Return Const(0)
+    Func across_call global
+        Params: a.8, b.9
+        Body:
+            Binary SmulOp Var(across_call.tmp.9), Var(a.8), Var(b.9)
+            Copy Var(first.10), Var(across_call.tmp.9)
+            Call callee -> Var(across_call.tmp.10) ()
+            Binary SmulOp Var(across_call.tmp.11), Var(a.8), Var(b.9)
+            Binary AddOp Var(across_call.tmp.12), Var(first.10), Var(across_call.tmp.11)
+            Return Var(across_call.tmp.12)
+            Return Const(0)
+Function callee
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Return Const(1)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]
+
+Function repeated
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Binary SmulOp Var(repeated.tmp.0), Var(a.0), Var(b.1)
+    Copy Var(repeated.tmp.1), Var(repeated.tmp.0)
+    Binary AddOp Var(repeated.tmp.2), Var(repeated.tmp.0), Var(repeated.tmp.1)
+    Return Var(repeated.tmp.2)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]
+
+Function commuted
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Binary AddOp Var(commuted.tmp.3), Var(a.2), Var(b.3)
+    Copy Var(commuted.tmp.4), Var(commuted.tmp.3)
+    Binary SmulOp Var(commuted.tmp.5), Var(commuted.tmp.3), Var(commuted.tmp.4)
+    Return Var(commuted.tmp.5)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]
+
+Function inside_if
+CFG (6 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Binary SmulOp Var(inside_if.tmp.6), Var(a.4), Var(b.5)
+    Copy Var(first.7), Var(inside_if.tmp.6)
+    CondJump CondNE Var(skip.6), Const(0), inside_if.end.0
+    edges:
+      |-- fallthrough --> [B2]
+      +-- branch --> [B3]
+
+[B2]
+    Copy Var(inside_if.tmp.7), Var(inside_if.tmp.6)
+    Binary AddOp Var(inside_if.tmp.8), Var(first.7), Var(inside_if.tmp.7)
+    Copy Var(first.7), Var(inside_if.tmp.8)
+    edges:
+      +-- fallthrough --> [B3]
+
+[B3]
+    Label inside_if.end.0
+    Return Var(first.7)
+    edges:
+      +-- return --> [EXIT]
+
+[B4]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B4]
+   +------+     |
+   +------|-----|------+
+          |     +------|--+
+          v            |  |
+        [B2]           |  |
+          +------------+  |
+          |               |
+          v               |
+        [B3]              |
+          |               |
+          +---------------+
+          v
+       [EXIT]
+
+Function across_call
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Binary SmulOp Var(across_call.tmp.9), Var(a.8), Var(b.9)
+    Copy Var(first.10), Var(across_call.tmp.9)
+    Call callee -> Var(across_call.tmp.10) ()
+    Binary SmulOp Var(across_call.tmp.11), Var(a.8), Var(b.9)
+    Binary AddOp Var(across_call.tmp.12), Var(first.10), Var(across_call.tmp.11)
+    Return Var(across_call.tmp.12)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]

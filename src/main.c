@@ -290,6 +290,7 @@ static const struct {
   {"-constant-fold", offsetof(struct OptimizationOptions, constant_fold)},
   {"-dead-code", offsetof(struct OptimizationOptions, dead_code_elim)},
   {"-copy-prop", offsetof(struct OptimizationOptions, copy_prop)},
+  {"-common-subexpr", offsetof(struct OptimizationOptions, common_subexpr_elim)},
   {"-dead-store", offsetof(struct OptimizationOptions, dead_store_elim)},
   {"-tail-call", offsetof(struct OptimizationOptions, tail_call_opt)},
   {"-inline", offsetof(struct OptimizationOptions, inline_opt)},

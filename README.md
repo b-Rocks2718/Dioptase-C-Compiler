@@ -55,6 +55,7 @@ Optimizations are disabled by default. The following passes are currently implem
 -constant-fold        fold constant TAC expressions and branches
 -dead-code            remove unreachable TAC blocks and redundant control flow
 -copy-prop            copy propagation
+-common-subexpr       reuse a value already computed on the same straight-line path
 -dead-store           dead-store elimination
 -tail-call            tail-call optimization
 -inline               function inlining

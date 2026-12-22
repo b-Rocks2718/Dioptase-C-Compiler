@@ -70,7 +70,8 @@ static bool emu_exec_validate_optimization_options(int argc, char** argv) {
   for (int i = 1; i < argc; i++) {
     const char* arg = argv[i];
     if (strcmp(arg, "-constant-fold") != 0 && strcmp(arg, "-dead-code") != 0 &&
-        strcmp(arg, "-copy-prop") != 0 && strcmp(arg, "-dead-store") != 0 &&
+        strcmp(arg, "-copy-prop") != 0 && strcmp(arg, "-common-subexpr") != 0 &&
+        strcmp(arg, "-dead-store") != 0 &&
         strcmp(arg, "-tail-call") != 0 && strcmp(arg, "-inline") != 0 &&
         strcmp(arg, "-reg-alloc") != 0 && strcmp(arg, "-if-convert") != 0 &&
         strcmp(arg, "-opt") != 0) {
