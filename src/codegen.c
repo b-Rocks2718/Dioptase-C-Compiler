@@ -1010,15 +1010,12 @@ static void emit_scratch_op(struct Emitter* e, const struct AsmInstr* cur,
     case ASM_STORE:
     case ASM_VOLATILE_STORE: {
       // The slot order puts the value first (src_reg_a) and the pointer second (src_reg_b).
-      const struct Operand* store_src = cur->type == ASM_VOLATILE_STORE
-          ? cur->instr.asm_volatile_store.src
-          : cur->instr.asm_store.src;
-      int offset = cur->type == ASM_VOLATILE_STORE
-          ? cur->instr.asm_volatile_store.offset
-          : cur->instr.asm_store.offset;
+      const struct AsmStore* store = cur->type == ASM_VOLATILE_STORE
+          ? &cur->instr.asm_volatile_store
+          : &cur->instr.asm_store;
       // lower_store sends only offsets the immediate field holds here, so
       // the store never needs an address temporary.
-      emit_mem_base(e, store_op(e, store_src->asm_type, MEM_BASE_OFFSET), src_reg_a, src_reg_b, offset);
+      emit_mem_base(e, store_op(e, store->type, MEM_BASE_OFFSET), src_reg_a, src_reg_b, store->offset);
       return;
     }
     default:
@@ -1089,7 +1086,7 @@ static void lower_store(struct Emitter* e, struct AsmInstr* cur) {
   const struct AsmStore* store = cur->type == ASM_VOLATILE_STORE
       ? &cur->instr.asm_volatile_store
       : &cur->instr.asm_store;
-  enum MachineInstrType type = store_op(e, store->src->asm_type, MEM_BASE_OFFSET);
+  enum MachineInstrType type = store_op(e, store->type, MEM_BASE_OFFSET);
   if (is_encodable_imm(type, store->offset)) {
     lower_via_scratch(e, cur);
     return;

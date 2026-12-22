@@ -497,17 +497,20 @@ static struct AsmInstr* asm_load(bool is_volatile, struct Operand* dst, struct O
   return instr;
 }
 
-// Store through a pointer; is_volatile selects VolatileStore.
-static struct AsmInstr* asm_store(bool is_volatile, struct Operand* ptr, struct Operand* src, int offset) {
+// Store `type` bytes of src through a pointer; is_volatile selects VolatileStore.
+static struct AsmInstr* asm_store(bool is_volatile, struct Operand* ptr, struct Operand* src, int offset,
+                                  struct AsmType* type) {
   struct AsmInstr* instr = new_asm_instr(is_volatile ? ASM_VOLATILE_STORE : ASM_STORE);
   if (is_volatile) {
     instr->instr.asm_volatile_store.dst = ptr;
     instr->instr.asm_volatile_store.src = src;
     instr->instr.asm_volatile_store.offset = offset;
+    instr->instr.asm_volatile_store.type = type;
   } else {
     instr->instr.asm_store.dst = ptr;
     instr->instr.asm_store.src = src;
     instr->instr.asm_store.offset = offset;
+    instr->instr.asm_store.type = type;
   }
   return instr;
 }
@@ -1310,7 +1313,7 @@ static struct AsmInstr* copy_aggregate_through_pointer(struct Slice* func_name, 
     struct Operand* other_chunk = add_offset_typed(other, (int)chunk_offset, chunk_type);
     int ptr_offset = offset + (int)chunk_offset;
     asm_emit(&out, is_load ? asm_load(false, other_chunk, ptr, ptr_offset)
-                           : asm_store(false, ptr, other_chunk, ptr_offset));
+                           : asm_store(false, ptr, other_chunk, ptr_offset, chunk_type));
     chunk_offset += asm_type_size(chunk_type);
   }
   return out.head;
@@ -1463,8 +1466,11 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
         return aggregate_through_pointer(func_name, store_instr->dst_ptr, store_instr->offset, store_instr->src,
                                          type, false);
       }
+      // The store has the width of the object, not of the value: see TACStore.
+      struct Type* store_type = store_instr->dst_type != NULL ? store_instr->dst_type : type;
       return asm_store(tac_instr->type == TACVOLATILE_STORE, tac_val_to_asm(store_instr->dst_ptr),
-                       tac_val_to_asm(store_instr->src), store_instr->offset);
+                       tac_val_to_asm(store_instr->src), store_instr->offset,
+                       type_to_asm_type(store_type));
     }
     case TACVOLATILE_COPY_TO_OFFSET:
     case TACCOPY_TO_OFFSET: {

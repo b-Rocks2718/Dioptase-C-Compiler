@@ -276,10 +276,14 @@ struct AsmLoad {
 };
 
 // Store src to dst (a pointer) plus a constant byte offset, as for AsmLoad.
+// `type` is the width of the store: that of the object stored to, which can be
+// wider than src (an unsigned char stored into an int is read zero-extended
+// and stored as a word).
 struct AsmStore {
   struct Operand* dst;
   struct Operand* src;
   int offset;
+  struct AsmType* type;
 };
 
 // Store the source location associated with a debug boundary.
