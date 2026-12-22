@@ -416,13 +416,14 @@ static int naf_terms(unsigned c, int shifts[MAX_MUL_TERMS], int signs[MAX_MUL_TE
 // bits of a product do not depend on signedness, so this serves signed and
 // unsigned multiplies alike. dst may alias src1, so partial sums live in
 // temps and only the last instruction writes dst. Returns NULL when imm has
-// more than MAX_MUL_TERMS digits; the caller then emits a `mul`.
+// no digits (it is zero) or more than MAX_MUL_TERMS; the caller then emits a
+// `mul`.
 static struct AsmInstr* multiply_by_constant(struct Slice* func_name, struct Operand* dst,
                                              struct Operand* src1, int imm) {
   int shifts[MAX_MUL_TERMS];
   int signs[MAX_MUL_TERMS];
   int n = naf_terms((unsigned)imm, shifts, signs);
-  if (n > MAX_MUL_TERMS) {
+  if (n == 0 || n > MAX_MUL_TERMS) {
     return NULL;
   }
   struct AsmList out = { NULL, NULL };
@@ -441,13 +442,37 @@ static struct AsmInstr* multiply_by_constant(struct Slice* func_name, struct Ope
   return out.head;
 }
 
+// Whether `x <op> imm` is x whatever x is: adding, subtracting, or-ing or
+// xor-ing 0, shifting by 0, multiplying or dividing by 1.
+static bool is_identity_literal(enum ALUOp op, int imm) {
+  switch (op) {
+    case ALU_ADD:
+    case ALU_SUB:
+    case ALU_OR:
+    case ALU_XOR:
+    case ALU_LSL:
+    case ALU_LSR:
+    case ALU_ASL:
+    case ALU_ASR:
+      return imm == 0;
+    case ALU_SMUL:
+    case ALU_UMUL:
+    case ALU_SDIV:
+    case ALU_UDIV:
+      return imm == 1;
+    default:
+      return false;
+  }
+}
+
 // Lower `dst = src1 <op> src2` to shifts and masks when op is a multiply,
 // divide, or modulo and the (right) operand is a positive power-of-two
 // literal, and a multiply by a positive literal too large for the `mul`
 // immediate but with few NAF digits to shifts and adds
-// (multiply_by_constant). Returns NULL if no pattern applies, in which case
-// the caller emits a plain ASM_BINARY (one `mul`, `div`, or `mod`
-// instruction).
+// (multiply_by_constant). A literal that leaves src1 as it is
+// (is_identity_literal) makes the whole operation a Mov. Returns NULL if no
+// pattern applies, in which case the caller emits a plain ASM_BINARY (one
+// `mul`, `div`, or `mod` instruction).
 //
 // Power-of-two divides and modulos stay shifts even though `div` and `mod`
 // would be fewer instructions for the signed forms: hardware division is
@@ -473,6 +498,12 @@ static struct AsmInstr* strength_reduce_binary(struct Slice* func_name, enum ALU
     return NULL;
   }
   int imm = src2->op.lit.value;
+  if (is_identity_literal(op, imm)) {
+    // Scaling an index by an element size of 1 and adding a member offset of
+    // 0 leave these behind. As a Mov, register allocation can coalesce the
+    // result with src1, and nothing is left of the operation.
+    return asm_mov(dst, src1);
+  }
   if (commutes && imm > 0 && !is_power_of_two((size_t)imm)) {
     // One `mul rA, rB, imm` when the constant fits its immediate.
     return fits_mul_imm(imm) ? NULL : multiply_by_constant(func_name, dst, src1, imm);
@@ -499,8 +530,8 @@ static struct AsmInstr* strength_reduce_binary(struct Slice* func_name, enum ALU
     case ALU_SMOD: {
       bool is_mod = op == ALU_SMOD;
       if (k == 0) {
-        // x / 1 == x and x % 1 == 0.
-        asm_emit(&out, asm_mov(dst, is_mod ? lit_operand(0, &kWordType) : src1));
+        // x % 1 == 0 (x / 1 was an identity above).
+        asm_emit(&out, asm_mov(dst, lit_operand(0, &kWordType)));
         return out.head;
       }
       // dst may alias src1, so build the bias in a temp and only write dst last.
