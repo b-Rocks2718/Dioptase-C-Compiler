@@ -1577,11 +1577,18 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
       return instr;
     }
     case TACTRUNC: {
-      struct AsmInstr* instr = new_asm_instr(ASM_TRUNC);
-      instr->instr.asm_trunc.dst = tac_val_to_asm(tac_instr->instr.tac_trunc.dst);
-      instr->instr.asm_trunc.src = tac_val_to_asm(tac_instr->instr.tac_trunc.src);
-      instr->instr.asm_trunc.size = tac_instr->instr.tac_trunc.target_size;
-      return instr;
+      struct Operand* dst = tac_val_to_asm(tac_instr->instr.tac_trunc.dst);
+      struct Operand* src = tac_val_to_asm(tac_instr->instr.tac_trunc.src);
+      size_t size = tac_instr->instr.tac_trunc.target_size;
+      if (src->type != OPERAND_LIT && asm_type_size(src->asm_type) <= size) {
+        // The source is itself a char or short no wider than the target, so
+        // it has nothing above the target's width to clear (asm_gen.h,
+        // "Narrow values"). This is a cast between the signed and unsigned
+        // type of one width, (unsigned char)signed_char: a copy, which
+        // register allocation can coalesce away.
+        return asm_mov(dst, src);
+      }
+      return asm_trunc(dst, src, size);
     }
     case TACEXTEND: {
       struct AsmInstr* instr = new_asm_instr(ASM_EXTEND);
