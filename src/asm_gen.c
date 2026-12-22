@@ -302,6 +302,54 @@ static struct AsmInstr* asm_binary(enum ALUOp op, struct Operand* dst,
   return instr;
 }
 
+// `dst` = the low `size` bytes (1 or 2) of src, zero-extended.
+static struct AsmInstr* asm_trunc(struct Operand* dst, struct Operand* src, size_t size) {
+  struct AsmInstr* instr = new_asm_instr(ASM_TRUNC);
+  instr->instr.asm_trunc.dst = dst;
+  instr->instr.asm_trunc.src = src;
+  instr->instr.asm_trunc.size = size;
+  return instr;
+}
+
+// Whether a value of this type leaves the upper bits of a register unused:
+// a char or a short.
+static bool is_narrow_type(const struct AsmType* type) {
+  return type->type == BYTE || type->type == DOUBLE;
+}
+
+// Restore the narrow-value rule (asm_gen.h, "Narrow values") after an
+// instruction that may have left bits set above dst's width: `Trunc dst, dst`
+// when dst is a char or short pseudo, nothing otherwise.
+static struct AsmInstr* asm_narrow_fixup(struct Operand* dst) {
+  if (dst->type != OPERAND_PSEUDO || !is_narrow_type(dst->asm_type)) {
+    return NULL;
+  }
+  return asm_trunc(dst, dst, asm_type_size(dst->asm_type));
+}
+
+// Whether `Mov dst, src` into a char or short dst keeps the narrow-value rule
+// with no fixup: src is a constant with no bits above dst's width, or a value
+// that is no wider than dst and so already obeys the rule at that width.
+static bool mov_keeps_narrow(const struct Operand* dst, const struct Operand* src) {
+  size_t dst_size = asm_type_size(dst->asm_type);
+  if (src->type == OPERAND_LIT) {
+    return ((unsigned)src->op.lit.value >> (dst_size * 8)) == 0;
+  }
+  return asm_type_size(src->asm_type) <= dst_size;
+}
+
+// Take the value that arrived in an argument or return register into dst.
+// docs/abi.md does not say what the bits above a char or short hold there
+// (and a caller that passes a negative constant does leave them set), so a
+// narrow pseudo takes only its own bits.
+static struct AsmInstr* asm_mov_from_abi_reg(struct Operand* dst, enum Reg reg) {
+  struct Operand* src = reg_operand(reg, dst->asm_type);
+  if (dst->type == OPERAND_PSEUDO && is_narrow_type(dst->asm_type)) {
+    return asm_trunc(dst, src, asm_type_size(dst->asm_type));
+  }
+  return asm_mov(dst, src);
+}
+
 // `SP = SP <op> bytes`, used to allocate (ALU_SUB) or release (ALU_ADD) stack.
 static struct AsmInstr* asm_adjust_sp(enum ALUOp op, int bytes) {
   return asm_binary(op, reg_operand(SP, &kWordType), reg_operand(SP, &kWordType),
@@ -482,17 +530,19 @@ static struct AsmInstr* asm_get_address(struct Operand* dst, struct Operand* src
 }
 
 // Load through a pointer; is_volatile selects VolatileLoad so later passes
-// keep the access.
+// keep the access. The access has dst's width.
 static struct AsmInstr* asm_load(bool is_volatile, struct Operand* dst, struct Operand* ptr, int offset) {
   struct AsmInstr* instr = new_asm_instr(is_volatile ? ASM_VOLATILE_LOAD : ASM_LOAD);
   if (is_volatile) {
     instr->instr.asm_volatile_load.dst = dst;
     instr->instr.asm_volatile_load.src = ptr;
     instr->instr.asm_volatile_load.offset = offset;
+    instr->instr.asm_volatile_load.type = dst->asm_type;
   } else {
     instr->instr.asm_load.dst = dst;
     instr->instr.asm_load.src = ptr;
     instr->instr.asm_load.offset = offset;
+    instr->instr.asm_load.type = dst->asm_type;
   }
   return instr;
 }
@@ -1197,7 +1247,7 @@ static struct AsmInstr* call_to_asm(struct Slice* func_name,
       if (needs_byte_copy) {
         asm_emit(&out, copy_bytes_from_reg(func_name, ret_reg, dest, dest_size));
       } else {
-        asm_emit(&out, asm_mov(dest, reg_operand(ret_reg, dest->asm_type)));
+        asm_emit(&out, asm_mov_from_abi_reg(dest, ret_reg));
       }
       ret_reg_index++;
     }
@@ -1382,10 +1432,17 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
       }
       struct Operand* dst = tac_val_to_asm(copy_instr->dst);
       struct Operand* src = tac_val_to_asm(copy_instr->src);
-      if (tac_instr->type == TACCOPY) {
-        return asm_mov(dst, src);
+      if (tac_instr->type == TACVOLATILE_WRITE) {
+        return asm_volatile_copy(true, dst, src);
       }
-      return asm_volatile_copy(tac_instr->type == TACVOLATILE_WRITE, dst, src);
+      struct AsmInstr* copy = tac_instr->type == TACCOPY ? asm_mov(dst, src)
+                                                         : asm_volatile_copy(false, dst, src);
+      if (is_narrow_type(dst->asm_type) && !mov_keeps_narrow(dst, src)) {
+        // In practice a constant of a signed narrow type, which TAC keeps
+        // sign-extended: `signed char c = -1` copies Const(-1).
+        copy->next = asm_narrow_fixup(dst);
+      }
+      return copy;
     }
     case TACUNARY: {
       struct TACUnary* unary_instr = &tac_instr->instr.tac_unary;
@@ -1393,18 +1450,23 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
       instr->instr.asm_unary.op = unary_instr->op;
       instr->instr.asm_unary.dst = tac_val_to_asm(unary_instr->dst);
       instr->instr.asm_unary.src = tac_val_to_asm(unary_instr->src);
+      instr->next = asm_narrow_fixup(instr->instr.asm_unary.dst);
       return instr;
     }
     case TACBINARY: {
       struct TACBinary* binary_instr = &tac_instr->instr.tac_binary;
-      struct AsmInstr* reduced = strength_reduce_binary(
-          func_name, binary_instr->alu_op, tac_val_to_asm(binary_instr->dst),
-          tac_val_to_asm(binary_instr->src1), tac_val_to_asm(binary_instr->src2));
-      if (reduced != NULL) {
-        return reduced;
+      struct Operand* dst = tac_val_to_asm(binary_instr->dst);
+      struct AsmList out = { NULL, NULL };
+      asm_emit(&out, strength_reduce_binary(
+          func_name, binary_instr->alu_op, dst,
+          tac_val_to_asm(binary_instr->src1), tac_val_to_asm(binary_instr->src2)));
+      if (out.head == NULL) {
+        asm_emit(&out, asm_binary(binary_instr->alu_op, dst, tac_val_to_asm(binary_instr->src1),
+                                  tac_val_to_asm(binary_instr->src2)));
       }
-      return asm_binary(binary_instr->alu_op, tac_val_to_asm(binary_instr->dst),
-                        tac_val_to_asm(binary_instr->src1), tac_val_to_asm(binary_instr->src2));
+      // A compound assignment or ++/-- on a char or short computes in place.
+      asm_emit(&out, asm_narrow_fixup(dst));
+      return out.head;
     }
     case TACCOND_JUMP: {
       // ASM: Cmp src1, src2; CondJump cond, label
@@ -1526,6 +1588,8 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
       instr->instr.asm_extend.dst = tac_val_to_asm(tac_instr->instr.tac_extend.dst);
       instr->instr.asm_extend.src = tac_val_to_asm(tac_instr->instr.tac_extend.src);
       instr->instr.asm_extend.size = tac_instr->instr.tac_extend.src_size;
+      // Sign-extending a char into a short sets the bits above the short too.
+      instr->next = asm_narrow_fixup(instr->instr.asm_extend.dst);
       return instr;
     }
     default:
@@ -2175,7 +2239,7 @@ static struct AsmInstr* set_up_params_from_vals(struct Slice* func_name,
     if (needs_byte_copy) {
       asm_emit(&out, copy_bytes_from_reg(func_name, param_reg, param, param_size));
     } else {
-      asm_emit(&out, asm_mov(param, reg_operand(param_reg, param->asm_type)));
+      asm_emit(&out, asm_mov_from_abi_reg(param, param_reg));
     }
     reg_index++;
   }

@@ -266,6 +266,12 @@ static void update_interference_graph_after_coalesce(struct InterferenceGraph* i
   interference_graph_remove_node(ig, to_merge);
 }
 
+// Size in bytes of the pseudo that node stands for. Every pseudo with a node
+// has a symbol table entry (pseudo_is_allocatable checked it).
+static size_t pseudo_node_bytes(const struct InterferenceNode* node) {
+  return asm_type_size(asm_symbol_table_get(asm_symbol_table, node->id.pseudo)->type);
+}
+
 // Attempt to coalesce move-related nodes in the interference graph.
 // Returns a union-find structure representing coalesced registers.
 static struct UnionFind coalesce(struct InterferenceGraph* ig, struct AsmFunc* func){
@@ -292,6 +298,20 @@ static struct UnionFind coalesce(struct InterferenceGraph* ig, struct AsmFunc* f
     // keep the lower id so hard registers win over pseudos
     unsigned to_keep = src_idx < dst_idx ? src_idx : dst_idx;
     unsigned to_merge = src_idx < dst_idx ? dst_idx : src_idx;
+    // A Mov between a char or short pseudo and a wider one copies the whole
+    // register (asm_gen.h, "Narrow values"), so the two can share one. The
+    // set goes by the kept pseudo's name and, if it is spilled, lives in that
+    // pseudo's stack slot, so keep the wider of two pseudos: its slot holds
+    // every value of the set. The tests above only merge two pseudos when
+    // the merged node is sure to be pruned, so today a merged set always gets
+    // a register and the choice does not show; it is what keeps a spilled set
+    // right if coalescing ever becomes less cautious.
+    if (ig->nodes[to_keep].node_type == INTERFERENCE_PSEUDO &&
+        pseudo_node_bytes(&ig->nodes[to_merge]) > pseudo_node_bytes(&ig->nodes[to_keep])) {
+      unsigned wider = to_merge;
+      to_merge = to_keep;
+      to_keep = wider;
+    }
 
     uf_union(&coalesced_regs, to_keep, to_merge);
     update_interference_graph_after_coalesce(ig, to_keep, to_merge);

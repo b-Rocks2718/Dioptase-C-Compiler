@@ -79,9 +79,10 @@ struct InterferenceGraph {
 //   memory home so every access really reaches memory
 void collect_memory_pseudos(struct AsmInstr* instrs, struct SliceIndex* pinned);
 
-// Return true if opr is a pseudo that may be assigned a register: a 32 bit
-// scalar that has automatic storage and is not in pinned (from
-// collect_memory_pseudos over the same body).
+// Return true if opr is a pseudo that may be assigned a register: a scalar of
+// at most 32 bits (char, short, int, pointer) that has automatic storage and
+// is not in pinned (from collect_memory_pseudos over the same body). A char or
+// short in a register obeys the rule in asm_gen.h, "Narrow values".
 bool pseudo_is_allocatable(const struct Operand* opr, const struct SliceIndex* pinned);
 
 // Build func's interference graph: a node per allocatable register and per

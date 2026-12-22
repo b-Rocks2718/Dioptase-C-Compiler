@@ -168,7 +168,7 @@ bool pseudo_is_allocatable(const struct Operand* opr, const struct SliceIndex* p
   if (entry == NULL || entry->type == NULL) {
     interference_pseudo_error("missing ASM symbol table entry", name);
   }
-  return entry->type->type != BYTE_ARRAY && asm_type_size(entry->type) == REGISTER_BYTES;
+  return entry->type->type != BYTE_ARRAY && asm_type_size(entry->type) <= REGISTER_BYTES;
 }
 
 // Adds a node for every register-allocatable pseudo in instrs, in
