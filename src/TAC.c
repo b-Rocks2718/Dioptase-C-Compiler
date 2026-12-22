@@ -3294,6 +3294,25 @@ enum TACCondition invert_tac_condition(enum TACCondition condition) {
   }
 }
 
+enum TACCondition mirror_tac_condition(enum TACCondition condition) {
+  switch (condition) {
+    case CondE: return CondE;
+    case CondNE: return CondNE;
+    case CondG: return CondL;
+    case CondGE: return CondLE;
+    case CondL: return CondG;
+    case CondLE: return CondGE;
+    case CondA: return CondB;
+    case CondAE: return CondBE;
+    case CondB: return CondA;
+    case CondBE: return CondAE;
+    default:
+      tac_error_at(NULL, "invalid TAC condition %d while exchanging compare operands",
+                   (int)condition);
+      return condition;
+  }
+}
+
 // Lower a condition into a branch to target when its truth matches invert.
 // The expression is evaluated once, with C short-circuit evaluation preserved.
 struct TACInstrList cond_to_TAC(struct Slice* func_name, struct Expr* condition,

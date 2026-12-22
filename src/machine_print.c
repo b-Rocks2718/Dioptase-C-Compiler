@@ -202,6 +202,7 @@ static const struct {
   [MACHINE_RET] = {"ret", FMT_BARE},
   [MACHINE_JMP] = {"jmp", FMT_TARGET},
   [MACHINE_CMP] = {"cmp", FMT_REG2},
+  [MACHINE_CMPI] = {"cmp", FMT_LUI},
   [MACHINE_TNCB] = {"tncb", FMT_REG2},
   [MACHINE_TNCD] = {"tncd", FMT_REG2},
   [MACHINE_SXTB] = {"sxtb", FMT_REG2},

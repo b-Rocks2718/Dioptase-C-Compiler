@@ -131,6 +131,7 @@ enum MachineInstrType {
   MACHINE_RET,
   MACHINE_JMP,
   MACHINE_CMP,
+  MACHINE_CMPI, // `cmp ra, imm`: sets the flags for imm - ra
 
   // directives
   MACHINE_FILL,

@@ -1502,11 +1502,27 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
     case TACCOND_JUMP: {
       // ASM: Cmp src1, src2; CondJump cond, label
       struct TACCondJump* cond_jump_instr = &tac_instr->instr.tac_cond_jump;
+      struct Operand* src1 = tac_val_to_asm(cond_jump_instr->src1);
+      struct Operand* src2 = tac_val_to_asm(cond_jump_instr->src2);
+      enum TACCondition cond = cond_jump_instr->condition;
+      if (src2->type == OPERAND_LIT && src2->op.lit.value != 0 && src1->type != OPERAND_LIT) {
+        // The machine compares a register with a constant only as
+        // `cmp rA, imm`, which sets the flags for imm - rA (docs/ISA.md,
+        // "Arithmetic"; Dioptase-Assembler/docs/syntax.md, `cmp rA, i`): the
+        // constant is the left operand. So test `x <cond> constant` as
+        // `constant <mirrored cond> x`, which is one instruction when the
+        // constant fits the immediate (emit_compare in codegen.c). Zero stays
+        // on the right: r0 already is a register that holds it.
+        struct Operand* constant = src2;
+        src2 = src1;
+        src1 = constant;
+        cond = mirror_tac_condition(cond);
+      }
       struct AsmInstr* cmp = new_asm_instr(ASM_CMP);
-      cmp->instr.asm_cmp.src1 = tac_val_to_asm(cond_jump_instr->src1);
-      cmp->instr.asm_cmp.src2 = tac_val_to_asm(cond_jump_instr->src2);
+      cmp->instr.asm_cmp.src1 = src1;
+      cmp->instr.asm_cmp.src2 = src2;
       struct AsmInstr* jump = new_asm_instr(ASM_COND_JUMP);
-      jump->instr.asm_cond_jump.cond = cond_jump_instr->condition;
+      jump->instr.asm_cond_jump.cond = cond;
       jump->instr.asm_cond_jump.label = cond_jump_instr->label;
       cmp->next = jump;
       return cmp;

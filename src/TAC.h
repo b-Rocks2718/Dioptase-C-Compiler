@@ -135,6 +135,10 @@ enum TACCondition {
 // Return the condition that holds exactly when condition does not.
 enum TACCondition invert_tac_condition(enum TACCondition condition);
 
+// Return the condition that holds for (b, a) exactly when condition holds for
+// (a, b): the same comparison with its operands exchanged.
+enum TACCondition mirror_tac_condition(enum TACCondition condition);
+
 // Store the optional return operand.
 struct TACReturn {
   struct Val* src;

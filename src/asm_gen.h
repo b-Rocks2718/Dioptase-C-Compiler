@@ -201,7 +201,9 @@ struct AsmBinary {
   struct Operand* src2;
 };
 
-// Store the two operands compared by a compare instruction.
+// Set the flags for src1 - src2, for the conditional jump that follows. A
+// constant is cheapest as src1: the machine compares a register with an
+// immediate only as `cmp rA, imm`, which computes imm - rA.
 struct AsmCmp {
   struct Operand* src1;
   struct Operand* src2;

@@ -107,7 +107,7 @@ static bool is_encodable_imm(enum MachineInstrType type, int imm) {
     case MACHINE_SUB:
     case MACHINE_SUBB:
     // `cmp rA, imm` is a sub with the arithmetic immediate.
-    case MACHINE_CMP:
+    case MACHINE_CMPI:
     // `mul` is the only multiply/divide op with an immediate form.
     case MACHINE_MUL:
       return fits_signed_bits(imm, kAluArithImmBits);
@@ -713,6 +713,26 @@ static void lower_get_address(struct Emitter* e, const struct AsmGetAddress* ga)
   }
 }
 
+// Emit the compare that sets the flags for a - b. A constant a that fits the
+// arithmetic immediate needs no register: `cmp rB, imm` computes imm - rB
+// (docs/ISA.md, "Arithmetic"; Dioptase-Assembler/docs/syntax.md, `cmp rA, i`),
+// which is why instruction selection puts a constant on the left (TACCOND_JUMP
+// in asm_gen.c). Any other operand that is not in a register is loaded into
+// scratch A, then B.
+static void emit_compare(struct Emitter* e, const struct Operand* a, const struct Operand* b) {
+  if (a->type == OPERAND_LIT && a->op.lit.value != 0 &&
+      is_encodable_imm(MACHINE_CMPI, a->op.lit.value)) {
+    enum Reg reg_b = load_operand(e, b, kScratchRegA, R0);
+    struct MachineInstr* instr = emit(e, MACHINE_CMPI);
+    instr->instr.movi.ra = reg_b;
+    instr->instr.movi.imm = a->op.lit.value;
+    return;
+  }
+  enum Reg reg_a = load_operand(e, a, kScratchRegA, R0);
+  enum Reg reg_b = load_operand(e, b, kScratchRegB, reg_a);
+  emit_reg2(e, MACHINE_CMP, reg_a, reg_b);
+}
+
 // Lower a conditional jump to a single immediate branch. Jump targets are
 // labels in the same function, and the 22-bit instruction-count offset reaches
 // +-8 MiB (docs/ISA.md, "Immediate Branches"); a function too large for that
@@ -735,9 +755,7 @@ static void lower_cmov(struct Emitter* e, const struct AsmCmov* cmov) {
     codegen_errorf(e, "Cmov is missing an operand or its skip label; "
                    "if-conversion must set cmp1, cmp2, dst, src, and skip_label");
   }
-  enum Reg cmp_a = load_operand(e, cmov->cmp1, kScratchRegA, R0);
-  enum Reg cmp_b = load_operand(e, cmov->cmp2, kScratchRegB, cmp_a);
-  emit_reg2(e, MACHINE_CMP, cmp_a, cmp_b);
+  emit_compare(e, cmov->cmp1, cmov->cmp2);
 
   bool src_in_reg = src->type == OPERAND_REG ||
                     (src->type == OPERAND_LIT && src->op.lit.value == 0);
@@ -929,9 +947,6 @@ static void emit_scratch_op(struct Emitter* e, const struct AsmInstr* cur,
       if (dst_reg != src_reg_a) {
         emit_reg2(e, MACHINE_MOV, dst_reg, src_reg_a);
       }
-      return;
-    case ASM_CMP:
-      emit_reg2(e, MACHINE_CMP, src_reg_a, src_reg_b);
       return;
     case ASM_UNARY:
       switch (cur->instr.asm_unary.op) {
@@ -1177,6 +1192,9 @@ static void lower_instr(struct Emitter* e, struct AsmInstr* cur) {
     case ASM_CMOV:
       lower_cmov(e, &cur->instr.asm_cmov);
       break;
+    case ASM_CMP:
+      emit_compare(e, cur->instr.asm_cmp.src1, cur->instr.asm_cmp.src2);
+      break;
     case ASM_TRUNC:
       lower_trunc(e, cur);
       break;
@@ -1185,7 +1203,6 @@ static void lower_instr(struct Emitter* e, struct AsmInstr* cur) {
     case ASM_VOLATILE_LOAD:
     case ASM_UNARY:
     case ASM_BINARY:
-    case ASM_CMP:
     case ASM_PUSH:
     case ASM_INDIRECT_CALL:
     case ASM_TAIL_CALL_INDIRECT:
