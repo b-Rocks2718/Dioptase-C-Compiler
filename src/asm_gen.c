@@ -1141,7 +1141,11 @@ static struct AsmInstr* call_to_asm(struct Slice* func_name,
   }
 
   // Stack arguments are pushed last-to-first; each occupies a full 4-byte slot
-  // per the ABI so SP stays aligned.
+  // per the ABI so SP stays aligned. A char or short scalar is pushed as a
+  // whole word like an int: the callee may read the slot wider than the value,
+  // because an unsigned char or short passed where an int is expected is not
+  // converted, only read as one. Pieces of an aggregate are copied byte by
+  // byte, and only their own bytes are read back.
   size_t stack_bytes = 0;
   size_t stack_arg_count = operand_list_length(stack_args);
   for (size_t idx = stack_arg_count; idx > 0; ) {
@@ -1149,7 +1153,6 @@ static struct AsmInstr* call_to_asm(struct Slice* func_name,
     struct Operand* arg = operand_list_get(stack_args, idx);
     size_t copy_size = asm_type_size(arg->asm_type);
     bool needs_byte_copy = arg->asm_type->type == BYTE_ARRAY ||
-                           copy_size < kStackSlotBytes ||
                            operand_base_alignment(arg) < copy_size;
     if (needs_byte_copy) {
       if (copy_size > kStackSlotBytes) {

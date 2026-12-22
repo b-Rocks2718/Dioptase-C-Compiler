@@ -375,22 +375,6 @@ static enum MachineInstrType store_op(const struct Emitter* e,
   return MACHINE_SWA;
 }
 
-// Select the push macro for a value of the given width.
-static enum MachineInstrType push_op(const struct Emitter* e, const struct AsmType* type) {
-  switch (type->type) {
-    case BYTE:
-      return MACHINE_PUSHB;
-    case DOUBLE:
-      return MACHINE_PUSHD;
-    case WORD:
-      return MACHINE_PUSH;
-    default:
-      codegen_errorf(e, "unsupported asm type %d for push; expected BYTE, DOUBLE, or WORD",
-                     (int)type->type);
-  }
-  return MACHINE_PUSH;
-}
-
 // Select the short conditional branch that tests flags set by a preceding cmp.
 static enum MachineInstrType cond_branch_op(const struct Emitter* e, enum TACCondition cond) {
   switch (cond) {
@@ -971,7 +955,8 @@ static void emit_scratch_op(struct Emitter* e, const struct AsmInstr* cur,
       emit_binary_reg_op(e, cur->instr.asm_binary.alu_op, dst_reg, src_reg_a, src_reg_b);
       return;
     case ASM_PUSH:
-      emit_reg1(e, push_op(e, cur->instr.asm_push.src->asm_type), src_reg_a);
+      // Always a whole word: a Push fills one stack slot (see AsmPush).
+      emit_reg1(e, MACHINE_PUSH, src_reg_a);
       return;
     case ASM_INDIRECT_CALL:
       emit_reg2(e, MACHINE_BRA, RA, src_reg_a);

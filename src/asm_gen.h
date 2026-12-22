@@ -207,7 +207,9 @@ struct AsmCmp {
   struct Operand* src2;
 };
 
-// Store the value pushed onto the stack.
+// Push src as one 4-byte stack slot. A char or short is pushed as a whole
+// word too, never with a 1- or 2-byte push, so SP stays word-aligned and the
+// slot holds the value read as an int.
 struct AsmPush {
   struct Operand* src;
 };
