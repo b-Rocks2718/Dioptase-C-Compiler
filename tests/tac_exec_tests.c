@@ -79,6 +79,8 @@ static bool tac_exec_parse_optimization_options(int argc,
       options->common_subexpr_elim = true;
     } else if (strcmp(arg, "-dead-store") == 0) {
       options->dead_store_elim = true;
+    } else if (strcmp(arg, "-loop-rotate") == 0) {
+      options->loop_rotate = true;
     } else if (strcmp(arg, "-tail-call") == 0) {
       options->tail_call_opt = true;
     } else if (strcmp(arg, "-inline") == 0) {
@@ -93,6 +95,7 @@ static bool tac_exec_parse_optimization_options(int argc,
       options->copy_prop = true;
       options->common_subexpr_elim = true;
       options->dead_store_elim = true;
+      options->loop_rotate = true;
       options->tail_call_opt = true;
       options->inline_opt = true;
       options->reg_alloc = true;

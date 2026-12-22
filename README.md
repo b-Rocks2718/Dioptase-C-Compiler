@@ -57,6 +57,7 @@ Optimizations are disabled by default. The following passes are currently implem
 -copy-prop            copy propagation
 -common-subexpr       reuse a value already computed on the same straight-line path
 -dead-store           dead-store elimination
+-loop-rotate          end each loop with a copy of its test instead of a jump back to it
 -tail-call            tail-call optimization
 -inline               function inlining
 -reg-alloc            register allocation

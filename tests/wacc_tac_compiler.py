@@ -33,6 +33,7 @@ COMPILER_ONLY_FLAGS = {
     "-dead-code",
     "-dead-store",
     "-inline",
+    "-loop-rotate",
     "-opt",
     "-reg-alloc",
     "-tail-call",

@@ -292,6 +292,7 @@ static const struct {
   {"-copy-prop", offsetof(struct OptimizationOptions, copy_prop)},
   {"-common-subexpr", offsetof(struct OptimizationOptions, common_subexpr_elim)},
   {"-dead-store", offsetof(struct OptimizationOptions, dead_store_elim)},
+  {"-loop-rotate", offsetof(struct OptimizationOptions, loop_rotate)},
   {"-tail-call", offsetof(struct OptimizationOptions, tail_call_opt)},
   {"-inline", offsetof(struct OptimizationOptions, inline_opt)},
   {"-reg-alloc", offsetof(struct OptimizationOptions, reg_alloc)},
