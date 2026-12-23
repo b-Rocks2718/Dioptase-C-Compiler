@@ -3120,6 +3120,12 @@ static bool eval_const_typed(struct Expr* expr, uint64_t* out_value, struct Type
         return false;
       }
       struct BinaryExpr* bin_expr = &expr->expr.bin_expr;
+      // A constant expression has no comma operator in a part that is
+      // evaluated (C11 6.6p3). One in a part that is not, as in
+      // `1 ? 2 : (3, 4)` or `sizeof((3, 4))`, is never reached here.
+      if (bin_expr->op == COMMA_OP) {
+        return false;
+      }
       uint64_t left;
       uint64_t right;
       struct Type* left_type;
