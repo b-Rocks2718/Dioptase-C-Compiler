@@ -2024,12 +2024,48 @@ struct TACInstrList expr_to_TAC_convert(struct Slice* func_name, struct Expr* ex
   }
 }
 
-// Lower a binary expression: short-circuit && and ||, comparisons, compound
-// assignment, pointer arithmetic, and plain arithmetic.
+// Lower `left, right`. The operator throws left's value away, so left is
+// lowered for its effects only and is never asked for a value: a void left
+// side, as in `(log_event(), x)`, has none. The result is a copy of right's
+// value, and there is none when right is void, which makes the whole
+// expression void.
+static struct TACInstrList lower_comma_expr(struct Slice* func_name, struct Expr* expr,
+                                            struct ExprResult* result) {
+  struct BinaryExpr* comma = &expr->expr.bin_expr;
+  // AST:
+  // left, right
+  // TAC:
+  // <left>
+  // <right>
+  // Binary Mov dst, 0, right     (not when right is void)
+  struct TACInstrList instrs = expr_to_TAC_convert(func_name, comma->left, NULL);
+  result->type = PLAIN_OPERAND;
+  if (expr->value_type->type == VOID_TYPE) {
+    concat_TAC_instrs(&instrs, expr_to_TAC_convert(func_name, comma->right, NULL));
+    result->val = NULL;
+    return instrs;
+  }
+
+  struct Val* right_val = (struct Val*)arena_alloc(sizeof(struct Val));
+  concat_TAC_instrs(&instrs, expr_to_TAC_convert(func_name, comma->right, right_val));
+  // Mov ignores its first operand (TAC.h), so a zero stands there.
+  struct Val* dst = make_temp(func_name, expr->value_type);
+  tac_emit(&instrs, tac_binary_of(binop_to_aluop(COMMA_OP, expr->value_type), dst,
+                                  tac_make_const(0, tac_builtin_type(INT_TYPE)), right_val));
+  result->val = dst;
+  return instrs;
+}
+
+// Lower a binary expression: the comma, short-circuit && and ||, comparisons,
+// compound assignment, pointer arithmetic, and plain arithmetic.
 static struct TACInstrList lower_binary_expr(struct Slice* func_name, struct Expr* expr,
                                              struct ExprResult* result) {
   struct BinaryExpr* bin_expr = &expr->expr.bin_expr;
   enum BinOp op = bin_expr->op;
+
+  if (op == COMMA_OP) {
+    return lower_comma_expr(func_name, expr, result);
+  }
 
   if (op == BOOL_AND || op == BOOL_OR) {
     struct Val* left_val = (struct Val*)arena_alloc(sizeof(struct Val));
