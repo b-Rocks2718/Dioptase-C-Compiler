@@ -1473,8 +1473,9 @@ struct TACInstrList for_init_to_TAC(struct Slice* func_name, struct ForInit* ini
       if (init_->init.expr_init == NULL) {
         return tac_instr_list(NULL);
       }
-      struct ExprResult init_result;
-      return expr_to_TAC(func_name, init_->init.expr_init, &init_result);
+      // Evaluated as a void expression, like an expression statement: an
+      // object that is only named is read, which matters when it is volatile.
+      return expr_to_TAC_convert(func_name, init_->init.expr_init, NULL);
     }
     default:
       tac_error_at(NULL, "invalid for-init type");
@@ -1621,8 +1622,8 @@ struct TACInstrList for_to_TAC(struct Slice* func_name,
 
   struct TACInstrList end_instrs = tac_instr_list(NULL);
   if (end != NULL) {
-    struct ExprResult end_result;
-    end_instrs = expr_to_TAC(func_name, end, &end_result);
+    // A void expression like the first clause.
+    end_instrs = expr_to_TAC_convert(func_name, end, NULL);
   }
 
   struct TACInstrList instrs = tac_instr_list(NULL);

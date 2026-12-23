@@ -1,0 +1,24 @@
+	
+	.data
+	.align 4
+	.global status
+status:
+	.space 4
+	
+	.text
+
+	.global poll
+poll:
+	mov r18 r0
+	lw r9, [status]
+	mov r19 r9
+	cmp r0 r2
+	bge poll.for.3.break
+poll.rotated.0:
+	add r18 r18 1
+	lwa r19, [r1, 0]
+	cmp r18 r2
+	bl poll.rotated.0
+poll.for.3.break:
+	mov r1 r18
+	ret
