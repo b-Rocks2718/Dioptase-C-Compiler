@@ -1,0 +1,57 @@
+	
+	.data
+	.align 1
+string.label.1:
+	.filb 110
+	.space 1
+	.align 4
+	.global nearly
+nearly:
+	.space 252
+	.align 4
+	.global counter
+counter:
+	.space 4
+	.align 4
+	.global names
+names:
+	.fill string.label.1
+	.space 252
+	.align 1
+	.global letters
+letters:
+	.filb 0
+	.filb 98
+	.space 298
+	.align 4
+	.global primes
+primes:
+	.fill 2
+	.fill 3
+	.space 248
+	.align 2
+	.global tail
+tail:
+	.fild 0
+	.fild 0
+	.fild 1
+	.space 250
+	
+	.bss
+	.align 2
+words:
+	.space 256
+	.align 1
+	.global text
+text:
+	.space 300
+	.align 4
+	.global cells
+cells:
+	.space 256
+	.align 4
+	.global table
+table:
+	.space 256
+	
+	.text

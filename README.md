@@ -36,7 +36,7 @@ Accepted flags:
 -interp               run the TAC interpreter and print the result
 -s                    emit assembly instead of assembling to hex
 -bin                  pass -bin to the assembler to emit a raw binary output
--kernel               pass -kernel to the assembler
+-kernel               compile for the kernel image and pass -kernel to the assembler
 -crt <dir>            use CRT sources from <dir> for user-mode links
 -g                    include debug info
 -o <file>             set the output file path (defaults to a.hex, a.bin with -bin, or a.s with -s)
@@ -146,6 +146,24 @@ Arguments are converted as for a declared parameter. A 16.16 fixed-point multipl
 
 `__builtin_clz`, `__builtin_ctz`, and `__builtin_popcount` have GCC's names and signatures, so code using them also builds with a host compiler; GCC leaves a zero argument to the first two undefined, while bcc returns 32. A builtin can only be called: it has no address. If a program declares its own function with one of these names, that function is called instead.
 
+### Where static objects are placed
+
+Static objects are written to `.data`, with one exception in a user program
+(a compile without `-kernel`): an object of at least 256 bytes that starts out
+as zeros, because it has no initializer or one that writes only zeros, goes to
+`.bss`. The assembler lays `.bss` out directly behind `.data` and stores no
+bytes for it, and the program loader provides the zeros
+(Dioptase-Assembler/docs/syntax.md, "Directives"), so these objects take no
+room in the executable file.
+
+Smaller objects stay in `.data` even when they are zeros. `.bss` is the part
+of a program farthest from its code, and a scalar or small record is reached
+only with the shorter-range instruction described below. Taking the large
+objects out of `.data` brings what is left there closer to the code.
+
+With `-kernel` nothing goes to `.bss`: the kernel image has a fixed address
+and size for each section.
+
 ### Address reach limits
 
 Generated code reaches globals, functions, and branch targets with
@@ -161,8 +179,9 @@ written as `label + imm` or `label - imm`, and the assembler resolves them.
   one PC-relative `lw`/`sw`/`ld`/`sd`/`lb`/`sb rA, [label + imm]`. The
   21-bit signed byte offset covers the member offset too (docs/ISA.md,
   "PC-Relative Addressing (immediate)"). So the bound applies to the accessed
-  byte, not just the start of the variable. Large `.bss` arrays placed
-  between the code and a variable are the usual way to exceed it.
+  byte, not just the start of the variable. In a user program the large zero
+  objects in `.bss` lie behind all other data, so their members and
+  constant-index elements go out of reach first as the program grows.
 - **Taking a global's address: within ±2 MiB.** `&global`, `&global.member`,
   array decay of a global array, and any access that goes through a computed
   pointer start from `adpc rA, label + imm`, whose 22-bit signed byte offset
@@ -195,6 +214,7 @@ Stage-specific tests live in these folders:
 - `tests/cfg` (`-cfg`)
 - `tests/call_graph` (`-cg`)
 - `tests/opt` (`-tac -cfg`, with optimization flags from a matching `.flags` file)
+- `tests/assembly` (`-s`: the whole assembly file, with extra flags such as `-kernel` from a matching `.flags` file)
 
 Each test case is a `.c` file with a matching `.ok` file for expected output. `make test` (debug build) and `make test-release` (release build) write per-test `.out` files next to each case and diff them against the `.ok` files. Invalid tests must fail with a non-zero exit; if a `.ok` file exists, its contents are compared against the captured output.
 

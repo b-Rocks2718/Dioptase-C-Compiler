@@ -647,7 +647,11 @@ int main(int argc, const char *const *const argv) {
   // runs on TAC.
   if (cl.last_stage == STAGE_OUTPUT || show[DIAG_ASM]) {
     // Always emit section directives so kernel/user outputs share layout markers.
-    struct AsmProg* asm_prog = prog_to_asm(tac_prog, true);
+    // Only a user program gets a .bss: the assembler puts it directly behind
+    // .data and the program loader zeroes it. A kernel image has a fixed place
+    // and size for each section (Dioptase-OS/Makefile), so its statics all
+    // stay in .data.
+    struct AsmProg* asm_prog = prog_to_asm(tac_prog, true, !cl.kernel_mode);
     if (asm_prog == NULL) {
       fprintf(stderr, "ASM generation failed: asm_gen returned NULL\n");
       return finish(&c, BCC_EXIT_INTERNAL);

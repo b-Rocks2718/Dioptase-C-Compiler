@@ -536,9 +536,11 @@ struct OperandList {
 extern const enum Reg kScratchRegA;
 extern const enum Reg kScratchRegB;
 
-// Lower TAC into ASM, optionally emitting section directives.
+// Lower TAC into ASM, optionally emitting section directives. With
+// zeros_in_bss, large static objects that hold only zeros are placed in a
+// .bss section instead of .data; only a user program can take that.
 // Returns the ASM program or exits on internal error.
-struct AsmProg* prog_to_asm(struct TACProg* tac_prog, bool emit_sections);
+struct AsmProg* prog_to_asm(struct TACProg* tac_prog, bool emit_sections, bool zeros_in_bss);
 
 struct AsmTopLevel* top_level_to_asm(struct TopLevel* tac_top);
 

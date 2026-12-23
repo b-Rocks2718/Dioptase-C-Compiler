@@ -20,6 +20,18 @@ static bool frame_address_taken = false;
 
 static struct Slice text_directive_slice = {"text", 4};
 static struct Slice data_directive_slice = {"data", 4};
+static struct Slice bss_directive_slice = {"bss", 3};
+
+// A static object that starts out as zeros goes to .bss from this size on
+// (belongs_in_bss). The price of .bss is distance: it lies behind all of
+// .data, and a static scalar, member, or constant-index element is read and
+// written with one pc-relative instruction that reaches 1 MiB (docs/ISA.md,
+// "PC-Relative Addressing (immediate)"). Scalars and small records are many
+// and are reached in no other way, so they stay in .data, which taking the
+// large objects out brings closer to the code. The large objects are few, hold
+// nearly all the zero bytes, and are mostly buffers and tables reached through
+// their address, for which adpc has 2 MiB (docs/ISA.md, "adpc").
+static const size_t kBssMinObjectBytes = 256;
 
 // Use caller-saved registers that are not argument registers for scratch work.
 const enum Reg kScratchRegA = R9;
@@ -1031,11 +1043,60 @@ static struct Operand* fourbyte_piece(struct Slice* name, size_t offset, size_t 
   return make_pseudo_mem(name, get_fourbyte_type(offset, aggregate_size), (int)offset);
 }
 
+// Whether a static initializer leaves every byte of its object zero. A NULL
+// list is a tentative definition, which C initializes to zero.
+static bool init_is_all_zeros(const struct InitList* init) {
+  for (const struct InitList* cur = init; cur != NULL; cur = cur->next) {
+    const struct StaticInit* value = cur->value;
+    switch (value->int_type) {
+      case ZERO_INIT:
+        break;
+      case CHAR_INIT:
+      case UCHAR_INIT:
+      case SHORT_INIT:
+      case USHORT_INIT:
+      case INT_INIT:
+      case UINT_INIT:
+      case LONG_INIT:
+      case ULONG_INIT:
+        if (value->value.num != 0) {
+          return false;
+        }
+        break;
+      case STRING_INIT:
+        for (size_t i = 0; i < value->value.string->len; i++) {
+          if (value->value.string->start[i] != '\0') {
+            return false;
+          }
+        }
+        break;
+      case POINTER_INIT:
+        // The address of another object, which the assembler fills in.
+        return false;
+    }
+  }
+  return true;
+}
+
+// Whether a static object goes to .bss instead of .data: a variable of at
+// least kBssMinObjectBytes that starts out as zeros. Its bytes then take no
+// room in the output file; the program loader supplies the zeros.
+static bool belongs_in_bss(const struct TopLevel* tac_top) {
+  if (tac_top->type != STATIC_VAR) {
+    return false;
+  }
+  const struct TACStaticVar* var = &tac_top->top.tac_static_var;
+  return get_type_size(var->var_type) >= kBssMinObjectBytes &&
+         init_is_all_zeros(var->init_values);
+}
+
 // Lower a TAC program into the ASM IR representation.
 // tac_prog is the TAC program to lower (must be non-NULL);
-//         emit_sections controls whether .data/.text directives are emitted.
+//         emit_sections controls whether .data/.text directives are emitted;
+//         zeros_in_bss moves the static objects that belongs_in_bss accepts
+//         into a .bss section after .data.
 // Returns a newly allocated ASM program rooted in arena storage.
-struct AsmProg* prog_to_asm(struct TACProg* tac_prog, bool emit_sections) {
+struct AsmProg* prog_to_asm(struct TACProg* tac_prog, bool emit_sections, bool zeros_in_bss) {
   if (tac_prog == NULL) {
     asm_gen_error("program", NULL, "input TAC program is NULL");
   }
@@ -1048,12 +1109,35 @@ struct AsmProg* prog_to_asm(struct TACProg* tac_prog, bool emit_sections) {
 
   append_asm_top_level(asm_prog, section_or_align(emit_sections, &data_directive_slice));
 
+  bool any_in_bss = false;
   for (struct TopLevel* tac_top = tac_prog->statics; tac_top != NULL; tac_top = tac_top->next) {
+    if (zeros_in_bss && belongs_in_bss(tac_top)) {
+      any_in_bss = true;
+      continue;
+    }
     struct AsmTopLevel* asm_top = top_level_to_asm(tac_top);
     if (asm_top == NULL) {
       asm_gen_error("top-level", NULL, "failed to lower TAC static");
     }
     append_asm_top_level(asm_prog, asm_top);
+  }
+
+  // A file without such objects gets no .bss directive and reads as before.
+  if (any_in_bss) {
+    append_asm_top_level(asm_prog, section_or_align(emit_sections, &bss_directive_slice));
+    for (struct TopLevel* tac_top = tac_prog->statics; tac_top != NULL; tac_top = tac_top->next) {
+      if (!belongs_in_bss(tac_top)) {
+        continue;
+      }
+      struct AsmTopLevel* asm_top = top_level_to_asm(tac_top);
+      if (asm_top == NULL) {
+        asm_gen_error("top-level", NULL, "failed to lower TAC static");
+      }
+      // .bss holds sizes, not values (Dioptase-Assembler/docs/syntax.md,
+      // "Directives"). Without a list the object is written as one .space.
+      asm_top->top.asm_static_var.init_values = NULL;
+      append_asm_top_level(asm_prog, asm_top);
+    }
   }
 
   append_asm_top_level(asm_prog, section_or_align(emit_sections, &text_directive_slice));
