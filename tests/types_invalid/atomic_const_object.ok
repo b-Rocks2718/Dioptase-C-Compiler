@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/atomic_const_object.c:4:30: __atomic_exchange_n writes the object its first argument points to, but that object is const

@@ -146,6 +146,23 @@ Arguments are converted as for a declared parameter. A 16.16 fixed-point multipl
 
 `__builtin_clz`, `__builtin_ctz`, and `__builtin_popcount` have GCC's names and signatures, so code using them also builds with a host compiler; GCC leaves a zero argument to the first two undefined, while bcc returns 32. A builtin can only be called: it has no address. If a program declares its own function with one of these names, that function is called instead.
 
+#### Atomic builtins
+
+```c
+T    __atomic_exchange_n(T *p, T value);  // *p = value;  returns what *p held before   swpa
+T    __atomic_fetch_add(T *p, T value);   // *p += value; returns what *p held before   fada
+T    __atomic_load_n(T *p);               // returns *p                                 lwa
+void __atomic_store_n(T *p, T value);     // *p = value                                 swa
+```
+
+Each is one instruction that accesses the word at `p` once. `T` is any type that fills one 32-bit word: `int`, `unsigned`, an enum or a pointer (for `__atomic_fetch_add` not a pointer). The machine has atomic instructions for 32-bit data only (docs/ISA.md, "Atomics"), so a pointer to anything else is a compile error that says so. `value` is converted to `T` as by assignment and the result has type `T`. The three that write reject a pointer to a `const` object.
+
+These are GCC's names **without GCC's last argument, the memory order**. Every access is sequentially consistent, which is the only order the machine has. Code that also builds with a host compiler maps them with a macro, for example `#define __atomic_load_n(p) __atomic_load_n((p), __ATOMIC_SEQ_CST)`.
+
+To the optimizer an atomic builtin is the call it replaces, without the call. Another thread may read or write any static object, and any object whose address has been taken, while it runs. So no value of such an object is carried across it, a store before it is not removed because of a store after it, and the builtin itself is never removed, merged with another one, or moved. That keeps `spin_lock_acquire(&lock); x = shared;` right when the lock function is inlined. What it does not cost is what a call costs: registers keep their values, a function that uses one can still be a leaf, `&object->member` and `&array[3]` become the instruction's displacement, and a result that is not used ties up no register.
+
+A result is not used where C throws the value of the call away: the call is an expression statement, the first or third expression of a `for`, the left side of a comma or the operand of a cast to `void`, or it is the right side of a comma that stands in one of these places. That holds without `-opt` too. With `-opt` a result that is assigned and never read is not used either.
+
 ### Where static objects are placed
 
 Static objects are written to `.data`, with one exception in a user program

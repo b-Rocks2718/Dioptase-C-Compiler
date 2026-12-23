@@ -1,0 +1,269 @@
+Key: old.3
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: shared
+  Type: int
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+Key: local.1
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: p.2
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: a.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: lock
+  Type: int
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+Key: b.6
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: c.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: word.0
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: word.4
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: unused_results.tmp.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: unused_results.tmp.6
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: unused_results.tmp.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: release.tmp.0
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: release
+  Type: func(ret_type=void, param_types=[])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: local_store
+  Type: func(ret_type=int, param_types=[int*, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: unused_results
+  Type: func(ret_type=void, param_types=[int*, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: local_store.tmp.1
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: local_store.tmp.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: local_store.tmp.3
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: local_store.tmp.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+TACProg
+    StaticVar shared local type=int <no inits>
+    StaticVar lock local type=int <no inits>
+    Func release global
+        Params: <none>
+        Body:
+            Copy Var(shared), Const(1)
+            GetAddress Var(release.tmp.0), &Var(lock)
+            AtomicStore [Var(release.tmp.0)], Const(0)
+            Copy Var(shared), Const(2)
+            Return Const(0)
+    Func local_store global
+        Params: word.0
+        Body:
+            Copy Var(local.1), Const(1)
+            GetAddress Var(local_store.tmp.1), &Var(local.1)
+            Copy Var(p.2), Var(local_store.tmp.1)
+            AtomicExchange Var(local_store.tmp.2), [Var(word.0)], Const(5)
+            Copy Var(old.3), Var(local_store.tmp.2)
+            Copy Var(local.1), Const(2)
+            Load Var(local_store.tmp.3), [Var(p.2)]
+            Binary AddOp Var(local_store.tmp.4), Var(old.3), Var(local_store.tmp.3)
+            Return Var(local_store.tmp.4)
+            Return Const(0)
+    Func unused_results global
+        Params: word.4
+        Body:
+            AtomicExchange void, [Var(word.4)], Const(1)
+            AtomicFetchAdd void, [Var(word.4)], Const(2)
+            AtomicLoad void, [Var(word.4)]
+            Return Const(0)
+Function release
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(shared), Const(1)
+    GetAddress Var(release.tmp.0), &Var(lock)
+    AtomicStore [Var(release.tmp.0)], Const(0)
+    Copy Var(shared), Const(2)
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]
+
+Function local_store
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(local.1), Const(1)
+    GetAddress Var(local_store.tmp.1), &Var(local.1)
+    Copy Var(p.2), Var(local_store.tmp.1)
+    AtomicExchange Var(local_store.tmp.2), [Var(word.0)], Const(5)
+    Copy Var(old.3), Var(local_store.tmp.2)
+    Copy Var(local.1), Const(2)
+    Load Var(local_store.tmp.3), [Var(p.2)]
+    Binary AddOp Var(local_store.tmp.4), Var(old.3), Var(local_store.tmp.3)
+    Return Var(local_store.tmp.4)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]
+
+Function unused_results
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    AtomicExchange void, [Var(word.4)], Const(1)
+    AtomicFetchAdd void, [Var(word.4)], Const(2)
+    AtomicLoad void, [Var(word.4)]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]

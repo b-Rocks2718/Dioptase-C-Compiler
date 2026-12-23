@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/atomic_fetch_add_pointer.c:4:22: __atomic_fetch_add adds to an int, an unsigned int or an enum, but its first argument points to a pointer

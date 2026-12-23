@@ -116,6 +116,10 @@ enum TACInstrType {
   TACBOUNDARY,
   TACTRUNC,
   TACEXTEND,
+  // A compiler builtin that does more than compute a value (builtins.h). It
+  // stands for the call it replaced: see "Builtins as barriers" at
+  // struct TACBuiltin for what a pass must and may do with one.
+  TACBUILTIN,
 };
 
 // Enumerate conditions used by TAC conditional jumps.
@@ -325,6 +329,54 @@ struct TACExtend {
   size_t src_size; // in bytes
 };
 
+// What a TACBUILTIN does.
+enum TACBuiltinOp {
+  // Atomic accesses to the 32-bit word at addr + offset (docs/ISA.md,
+  // "Atomics" for the first two, "Memory" for the word load and store).
+  TAC_ATOMIC_EXCHANGE,  // dst = word; word = value          swpa
+  TAC_ATOMIC_FETCH_ADD, // dst = word; word = word + value   fada
+  TAC_ATOMIC_LOAD,      // dst = word                        lwa
+  TAC_ATOMIC_STORE,     // word = value                      swa
+};
+
+// A compiler builtin that does more than compute a value from its operands
+// (those that only compute are Binary instructions).
+//
+// Builtins as barriers. Such a builtin replaces a call to an assembly
+// routine, and code is written around it as it is around a call:
+// `spin_lock_acquire(lock); x = shared;` needs the lock taken before shared is
+// read, and another core reads and writes memory in the meantime. So to every
+// pass a TACBUILTIN is the call it replaced, except that it leaves the
+// caller-saved registers alone:
+//
+// - It may read and write everything a called function could: every static
+//   object and every variable whose address is taken (the "aliased"
+//   variables). What a pass knows about such an object before the builtin
+//   does not hold after it, and a store to one before the builtin must have
+//   been made by the time the builtin runs, even when nothing in this
+//   function reads it again.
+// - It runs exactly once each time control reaches it, where it stands. A
+//   pass never removes it, merges it with another one, or moves it past
+//   another instruction. A pass may copy it together with the code around it
+//   when every path still runs one copy for each time the original ran
+//   (inlining a function, copying a loop test to the bottom of the loop).
+// - Its operands are ordinary uses and dst is an ordinary definition.
+//
+// Variables that only their own assignments change, the locals and
+// temporaries whose address is never taken, keep everything known about them
+// across a builtin. That is the gain over the call.
+struct TACBuiltin {
+  enum TACBuiltinOp op;
+  // The value the word held before; NULL for a store, and for an exchange or
+  // fetch-add whose result the program does not use.
+  struct Val* dst;
+  struct Val* addr;
+  // The value written or added; NULL for a load.
+  struct Val* value;
+  // Constant byte displacement added to addr, as in TACLoad.
+  int offset;
+};
+
 // Select the concrete TAC instruction payload identified by TacInstrType.
 union TACInstrVariant {
   struct TACReturn tac_return;
@@ -346,6 +398,7 @@ union TACInstrVariant {
   struct TACBoundary tac_boundary; // used for statement/declaration debug line markers
   struct TACTrunc tac_trunc;
   struct TACExtend tac_extend;
+  struct TACBuiltin tac_builtin;
 };
 
 // Link one TAC instruction with the next instruction in its list.
@@ -545,6 +598,9 @@ struct TACOperands {
 // instead of keeping their own per-opcode lists. Labels are not operands.
 // A tail call's dst is never set and is not reported.
 struct TACOperands tac_instr_operands(struct TACInstr* instr);
+
+// The name of a builtin operation in the TAC and ASM listings.
+const char* tac_builtin_op_name(enum TACBuiltinOp op);
 
 struct Val* tac_make_const(uint64_t value, struct Type* type);
 

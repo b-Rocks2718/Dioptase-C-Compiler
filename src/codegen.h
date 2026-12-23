@@ -51,6 +51,9 @@ enum MachineInstrType {
   MACHINE_LBA,
   MACHINE_LB,
   MACHINE_SB,
+  // Atomic exchange and fetch-add with a base register.
+  MACHINE_SWPA,
+  MACHINE_FADA,
   MACHINE_BR,
   MACHINE_BZ,
   MACHINE_BNZ,
@@ -184,6 +187,15 @@ struct MachineMem {
   int imm;
 };
 
+// Atomic exchange or fetch-add on the word at rb + imm (docs/ISA.md,
+// "Atomics"): ra receives what the word held, rc is the value stored or added.
+struct MachineAtomic {
+  enum Reg ra;
+  enum Reg rc;
+  enum Reg rb;
+  int imm;
+};
+
 // Register/immediate or register/label move (movi, lui, adpc).
 struct MachineMovi {
   enum Reg ra;
@@ -225,6 +237,7 @@ union MachineInstrVariant {
   struct MachineReg2 reg2;
   struct MachineReg reg;
   struct MachineMem mem;
+  struct MachineAtomic atomic;
   struct MachineMovi movi;
   struct MachineTarget target;
   struct MachineComment comment;

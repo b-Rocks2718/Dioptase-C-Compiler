@@ -260,6 +260,11 @@ static struct ConstantFoldResult constant_fold_instr(struct TACInstr* instr) {
       return constant_fold_replacement(
           constant_copy_create(extend->dst, extended));
     }
+    case TACBUILTIN:
+      // Never folded, whatever its operands are: what it reads is not known
+      // before the program runs, and it has to run where it stands (TAC.h,
+      // "Builtins as barriers").
+      return constant_fold_unchanged;
     default:
       return constant_fold_unchanged;
   }

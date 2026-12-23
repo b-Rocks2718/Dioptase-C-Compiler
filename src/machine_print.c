@@ -119,6 +119,7 @@ enum MachineFormat {
   FMT_LUI,        // mn ra imm
   FMT_MEM_BASE,   // mn ra, [rb, imm]
   FMT_MEM_LABEL,  // mn ra, [label] / [rb, label] / [rb, imm]
+  FMT_ATOMIC,     // mn ra, rc, [rb, imm]
   FMT_TARGET,     // mn label|imm         (branches, call, jmp, .fill)
   FMT_LABEL,      // mn label             (.global)
   FMT_IMM,        // mn imm               (.fild, .filb, .space, .align)
@@ -182,6 +183,8 @@ static const struct {
   [MACHINE_LBA] = {"lba", FMT_MEM_BASE},
   [MACHINE_SB] = {"sb", FMT_MEM_LABEL},
   [MACHINE_LB] = {"lb", FMT_MEM_LABEL},
+  [MACHINE_SWPA] = {"swpa", FMT_ATOMIC},
+  [MACHINE_FADA] = {"fada", FMT_ATOMIC},
   [MACHINE_BR] = {"br", FMT_REG2_COMMA},
   [MACHINE_BZ] = {"bz", FMT_TARGET},
   [MACHINE_BNZ] = {"bnz", FMT_TARGET},
@@ -327,6 +330,14 @@ static bool write_table_instr(FILE* out, const struct MachineInstr* instr) {
       } else {
         write_mem_operand_label(out, in->mem.rb, in->mem.label, in->mem.imm);
       }
+      break;
+    case FMT_ATOMIC:
+      fputc(' ', out);
+      write_reg(out, in->atomic.ra);
+      fputs(", ", out);
+      write_reg(out, in->atomic.rc);
+      fputs(", ", out);
+      write_mem_operand(out, in->atomic.rb, in->atomic.imm);
       break;
     case FMT_TARGET:
       fputc(' ', out);

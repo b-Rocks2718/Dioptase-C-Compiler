@@ -49,6 +49,7 @@ static const unsigned kAluArithImmBits = 12;   // add/addc/sub/subb, "Arithmetic
 static const unsigned kAbsMemImmBits = 12;     // swa/lwa/..., "Absolute Addressing"
 static const unsigned kAbsMemMaxScaleShift = 3; // the zz field: imm scaled by 2^0..2^3
 static const unsigned kPcRelMemImmBits = 16;   // sw/lw/... with a base, "PC-Relative Addressing"
+static const unsigned kAtomicImmBits = 12;     // swpa/fada, "Atomics"; in bytes, not scaled
 static const unsigned kBranchImmBits = 22;     // "Immediate Branches", counted in instructions
 static const int kBranchImmScale = 4;          // the assembler takes byte offsets: imm = 4 * i
 
@@ -174,6 +175,11 @@ static bool is_encodable_imm(enum MachineInstrType type, int imm) {
     case MACHINE_SB:
     case MACHINE_LB:
       return fits_signed_bits(imm, kPcRelMemImmBits);
+
+    // Atomics with a base register: 12-bit signed, with no scale field.
+    case MACHINE_SWPA:
+    case MACHINE_FADA:
+      return fits_signed_bits(imm, kAtomicImmBits);
 
     // Immediate branches and `jmp imm` (an alias for `br imm`): a byte offset
     // that is a multiple of 4 and fits the 22-bit instruction count.
@@ -1117,6 +1123,50 @@ static void lower_store(struct Emitter* e, struct AsmInstr* cur) {
   emit_mem_base(e, type, value_reg, kScratchRegA, 0);
 }
 
+// Lower an atomic exchange or fetch-add to its instruction (docs/ISA.md,
+// "Atomics"):
+//   swpa rA, rC, [rB, i]    rA = word at rB + i, then word = rC
+//   fada rA, rC, [rB, i]    rA = word at rB + i, then word = word + rC
+// An operand that has a register is used where it is; the others go through
+// the scratch registers: the address in A, the value in B, and the result in
+// A when the destination is in memory. An offset the 12-bit field cannot hold
+// is added to the address first, as in lower_store.
+//
+// rA may be the same register as rB or rC. Register allocation gives the
+// result the register of an operand that is not used afterwards, as in
+// `old = __atomic_exchange_n(&word, old)`, and here the result and the address
+// can both be scratch A. That is right only if the instruction reads rB and rC
+// before it writes rA. docs/ISA.md does not say so. Both emulators and the
+// Verilog pipeline do, and the pipeline has tests for it (atomic_swap_alias.s
+// and atomic_fadd_alias.s in Dioptase-Pipe-Full).
+//
+// rA is never r0. An unused result goes to scratch A instead (builtin_to_asm
+// in asm_gen.c), because docs/ISA.md does not say either what an atomic
+// instruction does when rA is r0.
+static void lower_builtin(struct Emitter* e, const struct AsmBuiltin* builtin) {
+  enum MachineInstrType type =
+      builtin->op == TAC_ATOMIC_EXCHANGE ? MACHINE_SWPA : MACHINE_FADA;
+  enum Reg addr_reg = load_operand(e, builtin->addr, kScratchRegA, R0);
+  int offset = builtin->offset;
+  if (!is_encodable_imm(type, offset)) {
+    emit_movi_imm(e, kScratchRegB, offset);
+    emit_alu_rrr(e, MACHINE_ADD, kScratchRegA, addr_reg, kScratchRegB);
+    addr_reg = kScratchRegA;
+    offset = 0;
+  }
+  enum Reg value_reg = load_operand(e, builtin->value, kScratchRegB, addr_reg);
+  enum Reg dst_reg =
+      builtin->dst->type == OPERAND_REG ? builtin->dst->op.reg.reg : kScratchRegA;
+
+  struct MachineInstr* instr = emit(e, type);
+  instr->instr.atomic.ra = dst_reg;
+  instr->instr.atomic.rc = value_reg;
+  instr->instr.atomic.rb = addr_reg;
+  instr->instr.atomic.imm = offset;
+
+  store_operand(e, builtin->dst, dst_reg);
+}
+
 // Return whether a and b are the same frame slot or the same static location.
 static bool same_memory(const struct Operand* a, const struct Operand* b) {
   if (a->type == OPERAND_MEMORY && b->type == OPERAND_MEMORY) {
@@ -1224,6 +1274,9 @@ static void lower_instr(struct Emitter* e, struct AsmInstr* cur) {
       break;
     case ASM_TRUNC:
       lower_trunc(e, cur);
+      break;
+    case ASM_BUILTIN:
+      lower_builtin(e, &cur->instr.asm_builtin);
       break;
     case ASM_VOLATILE_READ:
     case ASM_VOLATILE_WRITE:

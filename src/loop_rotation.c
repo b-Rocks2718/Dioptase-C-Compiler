@@ -20,6 +20,13 @@ static bool is_straight_line(const struct TACInstr* instr) {
     case TACTAIL_CALL:
     case TACTAIL_CALL_INDIRECT:
       return false;
+    case TACBUILTIN:
+      // Like a call, a builtin may be part of a copied loop test (TAC.h,
+      // "Builtins as barriers"): the copy at the bottom of the loop runs in
+      // place of the original at the top, so each evaluation of the test
+      // still runs the builtin once. `while (__atomic_exchange_n(&l, 1));`
+      // tries the lock once per trip either way.
+      return true;
     default:
       return true;
   }

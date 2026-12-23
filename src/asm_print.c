@@ -470,6 +470,16 @@ void print_asm_instr(const struct AsmInstr* instr, unsigned tabs) {
       print_operand(instr->instr.asm_volatile_store.src);
       printf("\n");
       break;
+    case ASM_BUILTIN:
+      // AtomicExchange dst, [addr + offset], value
+      printf("%s ", tac_builtin_op_name(instr->instr.asm_builtin.op));
+      print_operand(instr->instr.asm_builtin.dst);
+      printf(", [");
+      print_operand(instr->instr.asm_builtin.addr);
+      printf(" + %d], ", instr->instr.asm_builtin.offset);
+      print_operand(instr->instr.asm_builtin.value);
+      printf("\n");
+      break;
     default:
       printf("Instr?\n");
       break;

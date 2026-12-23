@@ -231,6 +231,10 @@ static bool instruction_is_dead(struct TACInstr* instr,
     case TACVOLATILE_COPY_FROM_OFFSET:
       // Control transfers, calls, stores, and volatile accesses are observable.
       return false;
+    case TACBUILTIN:
+      // Runs exactly once where it stands, whether or not its result is used
+      // (TAC.h, "Builtins as barriers").
+      return false;
   }
 
   fprintf(stderr,
@@ -242,7 +246,10 @@ static bool instruction_is_dead(struct TACInstr* instr,
 
 // Return whether an instruction may read any aliased variable through memory:
 // a callee can read anything whose address escaped, and a load can read
-// whatever its pointer designates.
+// whatever its pointer designates. A builtin counts as the call it replaced
+// (TAC.h, "Builtins as barriers"): a store to an aliased variable before it
+// has to be made by the time it runs. `shared = 1; __atomic_store_n(&lock, 0);`
+// releases a lock, and the next holder reads shared.
 static bool reads_aliased_memory(const struct TACInstr* instr) {
   switch (instr->type) {
     case TACCALL:
@@ -251,9 +258,24 @@ static bool reads_aliased_memory(const struct TACInstr* instr) {
     case TACTAIL_CALL_INDIRECT:
     case TACLOAD:
     case TACVOLATILE_LOAD:
+    case TACBUILTIN:
       return true;
     default:
       return false;
+  }
+}
+
+// Take away the destination of a builtin whose result nothing reads. The
+// builtin still runs; without a destination the code generator spends no
+// register on a value that is thrown away. Liveness is unchanged: the
+// destination was dead after the instruction, and before it a variable is
+// live only if the instruction reads it, with or without the definition.
+static void drop_unused_builtin_result(struct TACInstr* instr,
+                                       struct Bitset live,
+                                       const struct VariableIndex* index) {
+  if (instr->type == TACBUILTIN &&
+      destination_is_dead(live, index, instr->instr.tac_builtin.dst)) {
+    instr->instr.tac_builtin.dst = NULL;
   }
 }
 
@@ -515,6 +537,7 @@ static void eliminate_dead_instructions(struct CFG* cfg,
          instr = instr->next) {
       reverse_index -= 1;
       dead[reverse_index] = instruction_is_dead(instr, live, index);
+      drop_unused_builtin_result(instr, live, index);
       transfer_instruction(instr, live, aliased_vars, index);
     }
     reverse_block_body(&block->body);

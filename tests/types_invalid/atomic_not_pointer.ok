@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/atomic_not_pointer.c:3:26: the first argument of __atomic_load_n must be a pointer to the 32-bit object to access, but it is not a pointer

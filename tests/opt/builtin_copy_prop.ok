@@ -1,0 +1,291 @@
+Key: seen.0
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: kept
+  Type: func(ret_type=int, param_types=[int, int*, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: shared
+  Type: int
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+Key: local.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: escaped.tmp.3
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: escaped.tmp.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: escaped.tmp.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: p.3
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: a.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: lock
+  Type: int
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+Key: word.1
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: word.5
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: copy.6
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: escaped
+  Type: func(ret_type=int, param_types=[int*, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: under_lock.tmp.0
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: under_lock.tmp.1
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: under_lock.tmp.2
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: under_lock
+  Type: func(ret_type=int, param_types=[])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+TACProg
+    StaticVar shared local type=int <no inits>
+    StaticVar lock local type=int <no inits>
+    Func under_lock global
+        Params: <none>
+        Body:
+            Copy Var(shared), Const(1)
+            Label under_lock.while.7.continue
+            GetAddress Var(under_lock.tmp.0), &Var(lock)
+            AtomicExchange Var(under_lock.tmp.1), [Var(under_lock.tmp.0)], Const(1)
+            CondJump CondE Var(under_lock.tmp.1), Const(0), under_lock.while.7.break
+            Jump under_lock.while.7.continue
+            Label under_lock.while.7.break
+            Copy Var(seen.0), Var(shared)
+            GetAddress Var(under_lock.tmp.2), &Var(lock)
+            AtomicStore [Var(under_lock.tmp.2)], Const(0)
+            Return Var(seen.0)
+            Return Const(0)
+    Func escaped global
+        Params: word.1
+        Body:
+            Copy Var(local.2), Const(2)
+            GetAddress Var(escaped.tmp.3), &Var(local.2)
+            Copy Var(p.3), Var(escaped.tmp.3)
+            AtomicFetchAdd void, [Var(word.1)], Const(1)
+            Load Var(escaped.tmp.4), [Var(escaped.tmp.3)]
+            Binary AddOp Var(escaped.tmp.5), Var(local.2), Var(escaped.tmp.4)
+            Return Var(escaped.tmp.5)
+            Return Const(0)
+    Func kept global
+        Params: a.4, word.5
+        Body:
+            Copy Var(copy.6), Var(a.4)
+            AtomicFetchAdd void, [Var(word.5)], Const(1)
+            Return Var(a.4)
+            Return Const(0)
+Function under_lock
+CFG (7 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(shared), Const(1)
+    edges:
+      +-- fallthrough --> [B2]
+
+[B2]
+    Label under_lock.while.7.continue
+    GetAddress Var(under_lock.tmp.0), &Var(lock)
+    AtomicExchange Var(under_lock.tmp.1), [Var(under_lock.tmp.0)], Const(1)
+    CondJump CondE Var(under_lock.tmp.1), Const(0), under_lock.while.7.break
+    edges:
+      |-- fallthrough --> [B3]
+      +-- branch --> [B4]
+
+[B3]
+    Jump under_lock.while.7.continue
+    edges:
+      +-- jump --> [B2]
+
+[B4]
+    Label under_lock.while.7.break
+    Copy Var(seen.0), Var(shared)
+    GetAddress Var(under_lock.tmp.2), &Var(lock)
+    AtomicStore [Var(under_lock.tmp.2)], Const(0)
+    Return Var(seen.0)
+    edges:
+      +-- return --> [EXIT]
+
+[B5]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+           [ENTRY]
+       +------+
+       v
+     [B1]         [B5]
+       +------+     |
+              |     +------+
+              v            |
+            [B2]           |
+       +------^            |
+       |      +-----+      |
++------|------+     |      |
+|      v            v      |
+|    [B3]         [B4]     |
++------+            |      |
+              +-----+      |
+              +------------+
+              v
+           [EXIT]
+
+Function escaped
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(local.2), Const(2)
+    GetAddress Var(escaped.tmp.3), &Var(local.2)
+    Copy Var(p.3), Var(escaped.tmp.3)
+    AtomicFetchAdd void, [Var(word.1)], Const(1)
+    Load Var(escaped.tmp.4), [Var(escaped.tmp.3)]
+    Binary AddOp Var(escaped.tmp.5), Var(local.2), Var(escaped.tmp.4)
+    Return Var(escaped.tmp.5)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]
+
+Function kept
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(copy.6), Var(a.4)
+    AtomicFetchAdd void, [Var(word.5)], Const(1)
+    Return Var(a.4)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]

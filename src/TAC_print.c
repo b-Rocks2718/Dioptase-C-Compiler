@@ -493,6 +493,28 @@ void print_tac_instr(const struct TACInstr* instr, unsigned tabs) {
       print_tac_val(instr->instr.tac_extend.src);
       printf(", %zu\n", instr->instr.tac_extend.src_size);
       break;
+    case TACBUILTIN: {
+      // AtomicExchange dst, [addr + offset], value
+      // `void` stands for the result of an exchange, fetch-add or load that
+      // the program does not use; a store has none to show.
+      const struct TACBuiltin* builtin = &instr->instr.tac_builtin;
+      printf("%s ", tac_builtin_op_name(builtin->op));
+      if (builtin->op != TAC_ATOMIC_STORE) {
+        if (builtin->dst == NULL) {
+          printf("void");
+        } else {
+          print_tac_val(builtin->dst);
+        }
+        printf(", ");
+      }
+      print_tac_address(builtin->addr, builtin->offset);
+      if (builtin->value != NULL) {
+        printf(", ");
+        print_tac_val(builtin->value);
+      }
+      printf("\n");
+      break;
+    }
     default:
       printf("Instr?\n");
       break;

@@ -2340,30 +2340,142 @@ bool typecheck_expr(struct Expr* expr) {
   }
 }
 
-// Typecheck a function call argument list.
-// Returns true on success; false on any type error.
-// Typecheck a call to a compiler builtin (builtins.h): each argument is
-// converted by assignment to int or unsigned int, as for a declared
-// parameter, and the call gets the builtin's result type. Identifier
-// resolution has already established that no declaration shadows the name.
+// What an atomic builtin was asked to access, for the diagnostic that rejects
+// it: the kind of object, with its size where the size is the reason.
+static const char* atomic_object_description(const struct Type* object) {
+  switch (object->type) {
+    case CHAR_TYPE:
+    case SCHAR_TYPE:
+    case UCHAR_TYPE:
+      return "a char (8 bits)";
+    case SHORT_TYPE:
+    case USHORT_TYPE:
+      return "a short (16 bits)";
+    case LONG_TYPE:
+    case ULONG_TYPE:
+      return "a long (64 bits)";
+    case STRUCT_TYPE:
+      return "a struct";
+    case UNION_TYPE:
+      return "a union";
+    case ARRAY_TYPE:
+      return "an array";
+    case FUN_TYPE:
+      return "a function";
+    case VOID_TYPE:
+      return "void";
+    case INT_TYPE:
+    case UINT_TYPE:
+    case ENUM_TYPE:
+    case POINTER_TYPE:
+      break;
+  }
+  return "a 32-bit object";
+}
+
+// Typecheck a call to an atomic builtin (builtins.h). These are generic: the
+// first argument is a pointer to the word accessed, whose type T decides the
+// rest. A value argument is converted to T by assignment and the call has
+// type T, or void for a store. T has to be a type one 32-bit word holds,
+// because the machine's atomic instructions work on 32-bit data only
+// (docs/ISA.md, "Atomics"). const and volatile on T do not change the
+// access, except that a builtin that writes rejects a const object as an
+// assignment would.
+static bool typecheck_atomic_call(struct Expr* call, const struct Builtin* builtin) {
+  struct ArgList* args = call->expr.fun_call_expr.args;
+  if (args == NULL) {
+    // The caller has compared the argument count with the builtin table, in
+    // which every atomic builtin has at least the pointer.
+    type_error_at(call->loc, "the builtin table gives %s no pointer argument; "
+                  "an atomic builtin takes the address of the word it accesses",
+                  builtin->name);
+    return false;
+  }
+  struct Expr** pointer = &args->arg;
+  if (!typecheck_convert_expr(pointer)) {
+    return false;
+  }
+  if (!is_pointer_type((*pointer)->value_type)) {
+    type_error_at((*pointer)->loc,
+                  "the first argument of %s must be a pointer to the 32-bit object to "
+                  "access, but it is not a pointer",
+                  builtin->name);
+    return false;
+  }
+
+  struct Type* object = (*pointer)->value_type->type_data.pointer_type.referenced_type;
+  bool is_integer = object->type == INT_TYPE || object->type == UINT_TYPE ||
+                    object->type == ENUM_TYPE;
+  if (!is_integer && object->type != POINTER_TYPE) {
+    type_error_at((*pointer)->loc,
+                  "%s accesses a 32-bit object (an int, an unsigned int, an enum or a "
+                  "pointer), the only size the machine has atomic instructions for, "
+                  "but its first argument points to %s",
+                  builtin->name, atomic_object_description(object));
+    return false;
+  }
+  if (builtin->op == TAC_ATOMIC_FETCH_ADD && !is_integer) {
+    type_error_at((*pointer)->loc,
+                  "__atomic_fetch_add adds to an int, an unsigned int or an enum, but "
+                  "its first argument points to a pointer");
+    return false;
+  }
+  if (builtin->op != TAC_ATOMIC_LOAD && object->is_const) {
+    type_error_at((*pointer)->loc,
+                  "%s writes the object its first argument points to, but that object "
+                  "is const",
+                  builtin->name);
+    return false;
+  }
+
+  struct Type* value_type = unqualify_type(object);
+  if (args->next != NULL) {
+    struct Expr** value = &args->next->arg;
+    if (!typecheck_convert_expr(value) || !convert_by_assignment(value, value_type)) {
+      return false;
+    }
+  }
+  call->value_type = builtin->op == TAC_ATOMIC_STORE ? &kVoidType : value_type;
+  return true;
+}
+
+// Typecheck a call to a compiler builtin (builtins.h) and give the call the
+// builtin's result type. Identifier resolution has already established that
+// no declaration shadows the name.
 static bool typecheck_builtin_call(struct Expr* call, const struct Builtin* builtin) {
-  struct Type* param_type = builtin->unsigned_args ? &kUIntType : &kIntType;
   size_t num_args = 0;
   for (struct ArgList* arg = call->expr.fun_call_expr.args; arg != NULL; arg = arg->next) {
     num_args++;
-    if (!typecheck_convert_expr(&arg->arg) || !convert_by_assignment(&arg->arg, param_type)) {
-      return false;
-    }
   }
   if (num_args != builtin->num_args) {
     type_error_at(call->loc, "%s takes %zu argument%s, but the call passes %zu",
                   builtin->name, builtin->num_args, builtin->num_args == 1 ? "" : "s", num_args);
     return false;
   }
-  call->value_type = builtin->unsigned_result ? &kUIntType : &kIntType;
-  return true;
+
+  switch (builtin->kind) {
+    case BUILTIN_ALU: {
+      // Each argument is converted by assignment to int or unsigned int, as
+      // for a declared parameter.
+      struct Type* param_type = builtin->unsigned_args ? &kUIntType : &kIntType;
+      for (struct ArgList* arg = call->expr.fun_call_expr.args; arg != NULL; arg = arg->next) {
+        if (!typecheck_convert_expr(&arg->arg) || !convert_by_assignment(&arg->arg, param_type)) {
+          return false;
+        }
+      }
+      call->value_type = builtin->unsigned_result ? &kUIntType : &kIntType;
+      return true;
+    }
+    case BUILTIN_ATOMIC:
+      return typecheck_atomic_call(call, builtin);
+  }
+  type_error_at(call->loc, "builtin %s has kind %d, which typechecking does not know",
+                builtin->name, (int)builtin->kind);
+  return false;
 }
 
+// Typecheck a function call argument list.
+// Returns true on success; false on any type error.
 bool typecheck_args(struct ArgList* args, struct ParamTypeList* types, struct Expr* call_site) {
   for (; args != NULL && types != NULL; args = args->next, types = types->next) {
     if (!typecheck_convert_expr(&args->arg)) {

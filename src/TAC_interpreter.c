@@ -24,6 +24,8 @@
 
 // Centralize interpreter allocation granularity and dynamic-array growth policy.
 static const int kTacInterpWordBytes = 4;
+// The bits of one word of target memory within a 64-bit interpreter value.
+static const uint64_t kTacInterpWordMask = UINT64_C(0xFFFFFFFF);
 // ISA bytes have eight bits; TAC scalar destinations use the target type width.
 static const size_t kTacInterpTargetByteBits = 8;
 static const size_t kTacInterpInitialMemoryCapacity = 8;
@@ -1329,6 +1331,42 @@ static uint64_t tac_execute_function(struct TacInterpreter* interp,
           }
         }
         tac_assign_val(interp, &frame, pc->instr.tac_extend.dst, value);
+        break;
+      }
+      case TACBUILTIN: {
+        // The interpreter runs one thread, so an atomic operation is the
+        // load and the store it stands for. The value operand is read before
+        // the destination is written, as the machine does: both can be the
+        // same variable.
+        //
+        // The sum of a fetch-add is cut to the 32 bits of the word, not to
+        // the type of the value operand: TAC passes an unsigned char or short
+        // where a word is expected without converting it (lower_cast_expr in
+        // TAC.c), so that type can be narrower than the word.
+        const struct TACBuiltin* builtin = &pc->instr.tac_builtin;
+        int addr = (int)tac_eval_val(interp, &frame, builtin->addr) + builtin->offset;
+        uint64_t value =
+            builtin->value != NULL ? tac_eval_val(interp, &frame, builtin->value) : 0;
+        uint64_t old = 0;
+        switch (builtin->op) {
+          case TAC_ATOMIC_EXCHANGE:
+            old = tac_memory_load(&interp->memory, addr);
+            tac_memory_store(&interp->memory, addr, value);
+            break;
+          case TAC_ATOMIC_FETCH_ADD:
+            old = tac_memory_load(&interp->memory, addr);
+            tac_memory_store(&interp->memory, addr, (old + value) & kTacInterpWordMask);
+            break;
+          case TAC_ATOMIC_LOAD:
+            old = tac_memory_load(&interp->memory, addr);
+            break;
+          case TAC_ATOMIC_STORE:
+            tac_memory_store(&interp->memory, addr, value);
+            break;
+        }
+        if (builtin->dst != NULL) {
+          tac_assign_val(interp, &frame, builtin->dst, old);
+        }
         break;
       }
       default:

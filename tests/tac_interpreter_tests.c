@@ -22,6 +22,7 @@ static struct Type kTestIntType = { .type = INT_TYPE };
 static struct Type kTestUintType = { .type = UINT_TYPE };
 static struct Type kTestCharType = { .type = CHAR_TYPE };
 static struct Type kTestScharType = { .type = SCHAR_TYPE };
+static struct Type kTestUshortType = { .type = USHORT_TYPE };
 static struct Type kTestPtrType = {
   .type = POINTER_TYPE,
   .type_data.pointer_type = { .referenced_type = &kTestIntType },
@@ -620,6 +621,115 @@ static bool tac_test_copy_to_offset(void) {
   return tac_expect_result("copy_to_offset", result, kExpected);
 }
 
+/*
+Verify the four atomic builtins in the interpreter: what each returns, what it
+leaves in memory, that the displacement selects the word, that a builtin
+without a destination still writes, and that a fetch-add keeps all 32 bits of
+the sum when its value has a narrower unsigned type (TAC passes an unsigned
+short where an int is expected without converting it).
+
+Readable TAC, run once for each variable returned:
+  func main:
+    copy_to_offset pair, 10, 0
+    copy_to_offset pair, 7, 4
+    p = &pair
+    old = AtomicExchange [p + 0], 42
+    prev = AtomicFetchAdd [p + 4], old
+    seen = AtomicLoad [p + 4]
+    AtomicFetchAdd void, [p + 0], seen
+    AtomicFetchAdd void, [p + 0], 65535 (unsigned short)
+    AtomicStore [p + 4], 3
+    first = AtomicLoad [p + 0]
+    second = load [p + 4]
+    return <one of old, prev, seen, first, second>
+*/
+static bool tac_test_atomic_builtins(void) {
+  struct Slice main_name = tac_slice_literal("main");
+  struct Slice pair_name = tac_slice_literal("pair");
+  struct Slice p_name = tac_slice_literal("p");
+  struct Slice old_name = tac_slice_literal("old");
+  struct Slice prev_name = tac_slice_literal("prev");
+  struct Slice seen_name = tac_slice_literal("seen");
+  struct Slice first_name = tac_slice_literal("first");
+  struct Slice second_name = tac_slice_literal("second");
+
+  struct Val p_val = tac_val_var(&p_name, &kTestPtrType);
+  struct Val pair_val = tac_val_var(&pair_name, &kTestIntType);
+  struct Val old_val = tac_val_var(&old_name, &kTestIntType);
+  struct Val prev_val = tac_val_var(&prev_name, &kTestIntType);
+  struct Val seen_val = tac_val_var(&seen_name, &kTestIntType);
+  struct Val first_val = tac_val_var(&first_name, &kTestIntType);
+  struct Val second_val = tac_val_var(&second_name, &kTestIntType);
+  struct Val const_10 = tac_val_const(10, &kTestIntType);
+  struct Val const_7 = tac_val_const(7, &kTestIntType);
+  struct Val const_42 = tac_val_const(42, &kTestIntType);
+  struct Val const_3 = tac_val_const(3, &kTestIntType);
+  struct Val const_narrow = tac_val_const(65535, &kTestUshortType);
+
+  enum { kInstrCount = 12 };
+  struct TACInstr body[kInstrCount];
+  tac_init_instr(&body[0], TACCOPY_TO_OFFSET);
+  body[0].instr.tac_copy_to_offset.dst = &pair_name;
+  body[0].instr.tac_copy_to_offset.src = &const_10;
+  body[0].instr.tac_copy_to_offset.offset = 0;
+  tac_init_instr(&body[1], TACCOPY_TO_OFFSET);
+  body[1].instr.tac_copy_to_offset.dst = &pair_name;
+  body[1].instr.tac_copy_to_offset.src = &const_7;
+  body[1].instr.tac_copy_to_offset.offset = 4;
+  tac_init_instr(&body[2], TACGET_ADDRESS);
+  body[2].instr.tac_get_address.dst = &p_val;
+  body[2].instr.tac_get_address.src = &pair_val;
+
+  struct TACBuiltin builtins[] = {
+    { TAC_ATOMIC_EXCHANGE, &old_val, &p_val, &const_42, 0 },
+    { TAC_ATOMIC_FETCH_ADD, &prev_val, &p_val, &old_val, 4 },
+    { TAC_ATOMIC_LOAD, &seen_val, &p_val, NULL, 4 },
+    { TAC_ATOMIC_FETCH_ADD, NULL, &p_val, &seen_val, 0 },
+    { TAC_ATOMIC_FETCH_ADD, NULL, &p_val, &const_narrow, 0 },
+    { TAC_ATOMIC_STORE, NULL, &p_val, &const_3, 4 },
+    { TAC_ATOMIC_LOAD, &first_val, &p_val, NULL, 0 },
+  };
+  size_t next = 3;
+  for (size_t i = 0; i < sizeof(builtins) / sizeof(builtins[0]); i++) {
+    tac_init_instr(&body[next], TACBUILTIN);
+    body[next++].instr.tac_builtin = builtins[i];
+  }
+
+  // A plain load must see what the atomic store left behind.
+  tac_init_instr(&body[next], TACLOAD);
+  body[next].instr.tac_load.dst = &second_val;
+  body[next].instr.tac_load.src_ptr = &p_val;
+  body[next++].instr.tac_load.offset = 4;
+  tac_init_instr(&body[next], TACRETURN);
+  for (size_t i = 0; i + 1 < kInstrCount; i++) {
+    tac_link_instr(&body[i], &body[i + 1]);
+  }
+
+  struct TopLevel main_func;
+  tac_init_func(&main_func, &main_name, &body[0], &body[kInstrCount - 1], NULL, 0);
+  struct TACProg prog = {0};
+  prog.head = &main_func;
+  prog.tail = &main_func;
+
+  struct {
+    const char* name;
+    struct Val* returned;
+    int expected;
+  } cases[] = {
+    { "atomic exchange returns the old word", &old_val, 10 },
+    { "atomic fetch-add returns the old word", &prev_val, 7 },
+    { "atomic load sees the sum", &seen_val, 7 + 10 },
+    { "atomic fetch-add without a result adds, all 32 bits", &first_val, 42 + 7 + 10 + 65535 },
+    { "atomic store writes the word", &second_val, 3 },
+  };
+  bool ok = true;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    body[kInstrCount - 1].instr.tac_return.src = cases[i].returned;
+    ok = tac_expect_result(cases[i].name, tac_interpret_prog(&prog), cases[i].expected) && ok;
+  }
+  return ok;
+}
+
 // Check a constant-folding replacement and its typed result.
 // expected_dst/type/value describe the required TACCOPY.
 // Returns true when all replacement fields match.
@@ -995,6 +1105,21 @@ static bool tac_test_compare_bodies(void) {
   EXPECT_FIELD_DIFFERENT(instr.tac_extend.dst, &second_val);
   EXPECT_FIELD_DIFFERENT(instr.tac_extend.src, &second_val);
   EXPECT_FIELD_DIFFERENT(instr.tac_extend.src_size, kSecondSize);
+
+  tac_init_instr(&left, TACBUILTIN);
+  left.instr.tac_builtin.op = TAC_ATOMIC_EXCHANGE;
+  left.instr.tac_builtin.dst = &first_val;
+  left.instr.tac_builtin.addr = &first_val;
+  left.instr.tac_builtin.value = &first_val;
+  left.instr.tac_builtin.offset = kFirstOffset;
+  EXPECT_MATCH();
+  EXPECT_FIELD_DIFFERENT(instr.tac_builtin.op, TAC_ATOMIC_FETCH_ADD);
+  EXPECT_FIELD_DIFFERENT(instr.tac_builtin.dst, &second_val);
+  // A result that became unused is a change the optimizer must see.
+  EXPECT_FIELD_DIFFERENT(instr.tac_builtin.dst, NULL);
+  EXPECT_FIELD_DIFFERENT(instr.tac_builtin.addr, &second_val);
+  EXPECT_FIELD_DIFFERENT(instr.tac_builtin.value, &second_val);
+  EXPECT_FIELD_DIFFERENT(instr.tac_builtin.offset, kSecondOffset);
 
   tac_init_instr(&right, TACRETURN);
   ok = tac_expect_body_comparison("instruction type", &left, &right, false) && ok;
@@ -2050,6 +2175,8 @@ int main(void) {
   ok = tac_test_jump() && ok;
   printf("- tac_test_copy_to_offset\n");
   ok = tac_test_copy_to_offset() && ok;
+  printf("- tac_test_atomic_builtins\n");
+  ok = tac_test_atomic_builtins() && ok;
   printf("- tac_test_constant_folding\n");
   ok = tac_test_constant_folding() && ok;
   printf("- tac_test_compare_bodies\n");

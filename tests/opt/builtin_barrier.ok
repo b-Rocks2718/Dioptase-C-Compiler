@@ -1,0 +1,419 @@
+Key: l.3.inline.15
+  Type: struct SpinLock.0*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: count
+  Type: func(ret_type=int, param_types=[])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: l.1
+  Type: struct SpinLock.0*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: l.3
+  Type: struct SpinLock.0*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: me.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: me.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: shared
+  Type: int
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+Key: update
+  Type: func(ret_type=int, param_types=[int, int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: spin_lock_acquire.tmp.0.inline.12
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: counter
+  Type: int
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+Key: l.1.inline.10
+  Type: struct SpinLock.0*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: lock
+  Type: struct SpinLock.0
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+Key: update.tmp.1
+  Type: struct SpinLock.0*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: update.tmp.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: update.tmp.3
+  Type: struct SpinLock.0*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: update.tmp.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: count.tmp.5
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: count.tmp.6
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: count.tmp.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: count.tmp.8
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: count.tmp.9
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: unlocked.6
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: locked.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: me.2.inline.11
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: spin_lock_acquire.tmp.0
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: before.8
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: amount.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: spin_lock_release
+  Type: func(ret_type=void, param_types=[struct SpinLock.0*, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: Static
+
+Key: spin_lock_acquire
+  Type: func(ret_type=void, param_types=[struct SpinLock.0*, int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: Static
+
+TACProg
+    StaticVar shared local type=int <no inits>
+    StaticVar counter local type=int <no inits>
+    StaticVar lock local type=struct SpinLock.0 <no inits>
+    Func spin_lock_acquire local
+        Params: l.1, me.2
+        Body:
+            AtomicExchange Var(spin_lock_acquire.tmp.0), [Var(l.1)], Const(1)
+            CondJump CondE Var(spin_lock_acquire.tmp.0), Const(0), spin_lock_acquire.while.9.break
+            Label spin_lock_acquire.rotated.0
+            AtomicExchange Var(spin_lock_acquire.tmp.0), [Var(l.1)], Const(1)
+            CondJump CondNE Var(spin_lock_acquire.tmp.0), Const(0), spin_lock_acquire.rotated.0
+            Label spin_lock_acquire.while.9.break
+            Store [Var(l.1) + 4], Var(me.2)
+            Return Const(0)
+    Func spin_lock_release local
+        Params: l.3
+        Body:
+            Store [Var(l.3) + 4], Const(0)
+            AtomicStore [Var(l.3)], Const(0)
+            Return Const(0)
+    Func update global
+        Params: amount.4, me.5
+        Body:
+            Copy Var(unlocked.6), Var(shared)
+            GetAddress Var(update.tmp.1), &Var(lock)
+            Copy Var(l.1.inline.10), Var(update.tmp.1)
+            AtomicExchange Var(spin_lock_acquire.tmp.0.inline.12), [Var(update.tmp.1)], Const(1)
+            CondJump CondE Var(spin_lock_acquire.tmp.0.inline.12), Const(0), spin_lock_acquire.while.9.break.inline.13
+            Label spin_lock_acquire.rotated.0.inline.14
+            AtomicExchange Var(spin_lock_acquire.tmp.0.inline.12), [Var(update.tmp.1)], Const(1)
+            CondJump CondNE Var(spin_lock_acquire.tmp.0.inline.12), Const(0), spin_lock_acquire.rotated.0.inline.14
+            Label spin_lock_acquire.while.9.break.inline.13
+            Store [Var(l.1.inline.10) + 4], Var(me.5)
+            Copy Var(locked.7), Var(shared)
+            Binary AddOp Var(update.tmp.2), Var(shared), Var(amount.4)
+            Copy Var(shared), Var(update.tmp.2)
+            GetAddress Var(update.tmp.3), &Var(lock)
+            Copy Var(l.3.inline.15), Var(update.tmp.3)
+            Store [Var(l.3.inline.15) + 4], Const(0)
+            AtomicStore [Var(update.tmp.3)], Const(0)
+            Copy Var(shared), Const(0)
+            Binary AddOp Var(update.tmp.4), Var(unlocked.6), Var(locked.7)
+            Return Var(update.tmp.4)
+    Func count global
+        Params: <none>
+        Body:
+            GetAddress Var(count.tmp.5), &Var(counter)
+            AtomicFetchAdd void, [Var(count.tmp.5)], Const(5)
+            GetAddress Var(count.tmp.8), &Var(counter)
+            AtomicLoad Var(count.tmp.9), [Var(count.tmp.8)]
+            Return Var(count.tmp.9)
+Function spin_lock_acquire
+CFG (5 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    AtomicExchange Var(spin_lock_acquire.tmp.0), [Var(l.1)], Const(1)
+    CondJump CondE Var(spin_lock_acquire.tmp.0), Const(0), spin_lock_acquire.while.9.break
+    edges:
+      |-- fallthrough --> [B2]
+      +-- branch --> [B3]
+
+[B2]
+    Label spin_lock_acquire.rotated.0
+    AtomicExchange Var(spin_lock_acquire.tmp.0), [Var(l.1)], Const(1)
+    CondJump CondNE Var(spin_lock_acquire.tmp.0), Const(0), spin_lock_acquire.rotated.0
+    edges:
+      |-- fallthrough --> [B3]
+      +-- branch --> [B2]
+
+[B3]
+    Label spin_lock_acquire.while.9.break
+    Store [Var(l.1) + 4], Var(me.2)
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   +---------+
+   v         |
+ [B2]---+    |
+   ^----+    |
+   +---------+
+   |
+   v
+ [B3]
+   |
+   v
+[EXIT]
+
+Function spin_lock_release
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Store [Var(l.3) + 4], Const(0)
+    AtomicStore [Var(l.3)], Const(0)
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]
+
+Function update
+CFG (5 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(unlocked.6), Var(shared)
+    GetAddress Var(update.tmp.1), &Var(lock)
+    Copy Var(l.1.inline.10), Var(update.tmp.1)
+    AtomicExchange Var(spin_lock_acquire.tmp.0.inline.12), [Var(update.tmp.1)], Const(1)
+    CondJump CondE Var(spin_lock_acquire.tmp.0.inline.12), Const(0), spin_lock_acquire.while.9.break.inline.13
+    edges:
+      |-- fallthrough --> [B2]
+      +-- branch --> [B3]
+
+[B2]
+    Label spin_lock_acquire.rotated.0.inline.14
+    AtomicExchange Var(spin_lock_acquire.tmp.0.inline.12), [Var(update.tmp.1)], Const(1)
+    CondJump CondNE Var(spin_lock_acquire.tmp.0.inline.12), Const(0), spin_lock_acquire.rotated.0.inline.14
+    edges:
+      |-- fallthrough --> [B3]
+      +-- branch --> [B2]
+
+[B3]
+    Label spin_lock_acquire.while.9.break.inline.13
+    Store [Var(l.1.inline.10) + 4], Var(me.5)
+    Copy Var(locked.7), Var(shared)
+    Binary AddOp Var(update.tmp.2), Var(shared), Var(amount.4)
+    Copy Var(shared), Var(update.tmp.2)
+    GetAddress Var(update.tmp.3), &Var(lock)
+    Copy Var(l.3.inline.15), Var(update.tmp.3)
+    Store [Var(l.3.inline.15) + 4], Const(0)
+    AtomicStore [Var(update.tmp.3)], Const(0)
+    Copy Var(shared), Const(0)
+    Binary AddOp Var(update.tmp.4), Var(unlocked.6), Var(locked.7)
+    Return Var(update.tmp.4)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   +---------+
+   v         |
+ [B2]---+    |
+   ^----+    |
+   +---------+
+   |
+   v
+ [B3]
+   |
+   v
+[EXIT]
+
+Function count
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    GetAddress Var(count.tmp.5), &Var(counter)
+    AtomicFetchAdd void, [Var(count.tmp.5)], Const(5)
+    GetAddress Var(count.tmp.8), &Var(counter)
+    AtomicLoad Var(count.tmp.9), [Var(count.tmp.8)]
+    Return Var(count.tmp.9)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]
