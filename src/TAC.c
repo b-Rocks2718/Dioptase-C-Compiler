@@ -2048,8 +2048,10 @@ static struct TACInstrList lower_comma_expr(struct Slice* func_name, struct Expr
 
   struct Val* right_val = (struct Val*)arena_alloc(sizeof(struct Val));
   concat_TAC_instrs(&instrs, expr_to_TAC_convert(func_name, comma->right, right_val));
-  // Mov ignores its first operand (TAC.h), so a zero stands there.
-  struct Val* dst = make_temp(func_name, expr->value_type);
+  // Mov ignores its first operand (TAC.h), so a zero stands there. The
+  // result is a value in a temporary, so it does not keep the volatile of a
+  // volatile right side (see lower_post_assign_expr).
+  struct Val* dst = make_temp(func_name, unqualify_type(expr->value_type));
   tac_emit(&instrs, tac_binary_of(binop_to_aluop(COMMA_OP, expr->value_type), dst,
                                   tac_make_const(0, tac_builtin_type(INT_TYPE)), right_val));
   result->val = dst;
@@ -2421,7 +2423,11 @@ static struct TACInstrList lower_post_assign_expr(struct Slice* func_name, struc
                               tac_builtin_type(INT_TYPE));
   }
 
-  struct Val* old_val = make_temp(func_name, expr->value_type);
+  // The old value is held in a temporary, which is no volatile object even
+  // when the operand is one. With the qualifier left on, every use of the
+  // value would be lowered as one more read of a volatile object
+  // (val_is_volatile_var).
+  struct Val* old_val = make_temp(func_name, unqualify_type(expr->value_type));
   struct TACInstrList instrs = tac_instr_list(NULL);
   concat_TAC_instrs(&instrs, lhs_instrs);
 
