@@ -1,0 +1,83 @@
+	
+	.data
+	.align 2
+half:
+	.fild 3
+	.align 1
+byte:
+	.filb 4
+	.align 4
+	.global word
+word:
+	.space 4
+	
+	.text
+
+	.global read_all
+read_all:
+	adpc r9 half
+	lda r9, [r9, 0]
+	sxtd r19 r9
+	adpc r9 word
+	lwa r9, [r9, 0]
+	add r18 r9 r19
+	adpc r9 byte
+	lba r9, [r9, 0]
+	sxtb r19 r9
+	add r18 r18 r19
+	adpc r19 pair + 4
+	lwa r19, [r19, 0]
+	add r18 r18 r19
+	adpc r19 row + 12
+	lwa r19, [r19, 0]
+	add r1 r18 r19
+	ret
+
+	.global write_all
+write_all:
+	adpc r9 word
+	swa r1, [r9, 0]
+	tncd r19 r1
+	adpc r9 half
+	sda r19, [r9, 0]
+	tncb r19 r1
+	adpc r9 byte
+	sba r19, [r9, 0]
+	adpc r9 pair + 4
+	swa r1, [r9, 0]
+	adpc r9 row + 12
+	swa r0, [r9, 0]
+	mov r1 r0
+	ret
+
+	.global copy
+copy:
+	adpc r19 pair
+	lwa r19, [r19, 0]
+	adpc r9 word
+	swa r19, [r9, 0]
+	mov r1 r0
+	ret
+
+	.global update
+update:
+	adpc r19 pair + 4
+	lwa r19, [r19, 0]
+	adpc r9 word
+	lwa r9, [r9, 0]
+	add r9 r9 r19
+	adpc r10 word
+	swa r9, [r10, 0]
+	mov r1 r0
+	ret
+
+	.global through
+through:
+	lwa r1, [r1, 0]
+	ret
+
+	.global where
+where:
+	adpc r1 pair
+	add r1 r1 4
+	ret

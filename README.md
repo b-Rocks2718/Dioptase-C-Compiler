@@ -37,6 +37,7 @@ Accepted flags:
 -s                    emit assembly instead of assembling to hex
 -bin                  pass -bin to the assembler to emit a raw binary output
 -kernel               compile for the kernel image and pass -kernel to the assembler
+-far-data             reach globals up to 2 MiB away instead of 1 MiB, with one more instruction per access
 -crt <dir>            use CRT sources from <dir> for user-mode links
 -g                    include debug info
 -o <file>             set the output file path (defaults to a.hex, a.bin with -bin, or a.s with -s)
@@ -234,6 +235,14 @@ written as `label + imm` or `label - imm`, and the assembler resolves them.
   byte, not just the start of the variable. In a user program the large zero
   objects in `.bss` lie behind all other data, so their members and
   constant-index elements go out of reach first as the program grows.
+
+  With `-far-data` each of these accesses is `adpc rA, label + imm` and a load
+  or store through that address, and has the reach below. It is a choice for
+  each source file, not for a whole program, and code compiled either way can
+  be linked together. The data of a user program lies behind all of its code,
+  so it is the first files given to the assembler that are farthest from it: a
+  program that has outgrown 1 MiB needs the flag only for as many files at the
+  front as bring the rest within reach.
 - **Taking a global's address: within ±2 MiB.** `&global`, `&global.member`,
   array decay of a global array, and any access that goes through a computed
   pointer start from `adpc rA, label + imm`, whose 22-bit signed byte offset

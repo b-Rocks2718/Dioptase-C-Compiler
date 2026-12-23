@@ -31,6 +31,8 @@ struct Emitter {
   const struct AsmInstr* cur;
   // Whether a call by name takes the two-instruction form (lower_call).
   bool near_calls;
+  // Whether a Data operand is reached through its address (load_operand).
+  bool far_data;
 };
 
 // Addressing form of a load or store: [base, imm], or a PC-relative data label.
@@ -508,8 +510,9 @@ static void emit_store_base(struct Emitter* e, enum MachineInstrType type, enum 
 // to zero. Every other operand is loaded into dst_reg. keep_reg names a
 // scratch register holding a live value that must survive (R0 if none); a
 // Memory operand with a far offset needs an address temporary, the scratch
-// register other than keep_reg. Data operands are a single PC-relative load
-// and use no temporary.
+// register other than keep_reg. A Data operand uses no temporary: it is a
+// single PC-relative load, or with far_data an adpc and a load, where dst_reg
+// holds the address until it receives the value.
 static enum Reg load_operand(struct Emitter* e, const struct Operand* opr,
                              enum Reg dst_reg, enum Reg keep_reg) {
   switch (opr->type) {
@@ -527,6 +530,11 @@ static enum Reg load_operand(struct Emitter* e, const struct Operand* opr,
                      opr->op.memory.base, opr->op.memory.offset, keep_reg);
       return dst_reg;
     case OPERAND_DATA:
+      if (e->far_data) {
+        emit_label_address(e, dst_reg, opr->op.data.label, opr->op.data.offset);
+        emit_mem_base(e, load_op(e, opr->asm_type, MEM_BASE_OFFSET), dst_reg, dst_reg, 0);
+        return dst_reg;
+      }
       emit_mem_label(e, load_op(e, opr->asm_type, MEM_LABEL), dst_reg, opr->op.data.label, opr->op.data.offset);
       return dst_reg;
     default:
@@ -536,9 +544,17 @@ static enum Reg load_operand(struct Emitter* e, const struct Operand* opr,
   }
 }
 
-// Store value_reg to a Data operand with a single PC-relative store; no
-// scratch register is clobbered.
+// Store value_reg to a Data operand with a single PC-relative store, which
+// clobbers no scratch register. With far_data the address goes through the
+// scratch register other than value_reg, so no other scratch value may be
+// live, as for a far offset in emit_store_base.
 static void store_to_data(struct Emitter* e, const struct Operand* dst, enum Reg value_reg) {
+  if (e->far_data) {
+    enum Reg addr_reg = pick_scratch_reg(value_reg);
+    emit_label_address(e, addr_reg, dst->op.data.label, dst->op.data.offset);
+    emit_mem_base(e, store_op(e, dst->asm_type, MEM_BASE_OFFSET), value_reg, addr_reg, 0);
+    return;
+  }
   emit_mem_label(e, store_op(e, dst->asm_type, MEM_LABEL), value_reg, dst->op.data.label, dst->op.data.offset);
 }
 
@@ -1509,9 +1525,10 @@ static void lower_top_level(struct Emitter* e, const struct AsmTopLevel* top) {
   codegen_errorf(e, "unknown ASM top-level type %d", (int)top->type);
 }
 
-struct MachineProg* prog_to_machine(struct AsmProg* asm_prog, bool near_calls) {
+struct MachineProg* prog_to_machine(struct AsmProg* asm_prog, bool near_calls, bool far_data) {
   struct Emitter e = {0};
   e.near_calls = near_calls;
+  e.far_data = far_data;
   for (struct AsmTopLevel* top = asm_prog->head; top != NULL; top = top->next) {
     lower_top_level(&e, top);
   }
