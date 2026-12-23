@@ -1344,6 +1344,16 @@ static uint64_t tac_execute_function(struct TacInterpreter* interp,
         // where a word is expected without converting it (lower_cast_expr in
         // TAC.c), so that type can be narrower than the word.
         const struct TACBuiltin* builtin = &pc->instr.tac_builtin;
+        // typecheck_program() refuses a privileged builtin in a program that
+        // is going to be interpreted, so this stops only TAC that did not
+        // come through it, such as a program a test builds by hand.
+        if (builtin->op != TAC_ATOMIC_EXCHANGE && builtin->op != TAC_ATOMIC_FETCH_ADD &&
+            builtin->op != TAC_ATOMIC_LOAD && builtin->op != TAC_ATOMIC_STORE) {
+          tac_interp_error("%s is a privileged instruction; the interpreter runs TAC "
+                           "without control registers, a TLB or other cores, so it "
+                           "can only be run on an emulator",
+                           tac_builtin_op_name(builtin->op));
+        }
         int addr = (int)tac_eval_val(interp, &frame, builtin->addr) + builtin->offset;
         uint64_t value =
             builtin->value != NULL ? tac_eval_val(interp, &frame, builtin->value) : 0;
@@ -1362,6 +1372,9 @@ static uint64_t tac_execute_function(struct TacInterpreter* interp,
             break;
           case TAC_ATOMIC_STORE:
             tac_memory_store(&interp->memory, addr, value);
+            break;
+          default:
+            // The checks above this switch keep every other operation out.
             break;
         }
         if (builtin->dst != NULL) {

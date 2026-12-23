@@ -358,25 +358,31 @@ struct AsmCmov {
   struct Slice* skip_label;
 };
 
-// An atomic exchange or fetch-add on the word at addr plus a constant byte
-// offset: dst receives what the word held, and the word receives value
+// A builtin that becomes one machine instruction of its own, with the fields
+// of struct TACBuiltin (TAC.h).
+//
+// An atomic exchange or fetch-add works on the word at addr plus a constant
+// byte offset: dst receives what the word held, and the word receives value
 // (TAC_ATOMIC_EXCHANGE) or its sum with value (TAC_ATOMIC_FETCH_ADD). The
 // other two atomic builtins need no instruction type of their own: a load is
-// a VolatileLoad and a store a VolatileStore of a word.
+// a VolatileLoad and a store a VolatileStore of a word. Every privileged
+// builtin is an AsmBuiltin.
 //
-// dst is never NULL. When the program does not use the result, dst is scratch
-// register A, which register allocation does not hand out.
+// An operation that produces a value always has a dst. When the program does
+// not use the result, dst is scratch register A, which register allocation
+// does not hand out. addr and value are NULL where the operation has none.
 //
 // The barrier rule for builtins (TAC.h, struct TACBuiltin) asks nothing of the
 // passes that work on this form, because none of them reasons about what
-// memory holds. To register allocation this is one definition and two uses
-// that clobber nothing.
+// memory holds. To register allocation this is at most one definition and
+// two uses, and it clobbers nothing.
 struct AsmBuiltin {
   enum TACBuiltinOp op;
   struct Operand* dst;
   struct Operand* addr;
   struct Operand* value;
   int offset;
+  int number;
 };
 
 // Select the concrete ASM instruction payload identified by AsmInstrType.

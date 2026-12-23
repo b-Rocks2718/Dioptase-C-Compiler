@@ -1120,6 +1120,8 @@ static bool tac_test_compare_bodies(void) {
   EXPECT_FIELD_DIFFERENT(instr.tac_builtin.addr, &second_val);
   EXPECT_FIELD_DIFFERENT(instr.tac_builtin.value, &second_val);
   EXPECT_FIELD_DIFFERENT(instr.tac_builtin.offset, kSecondOffset);
+  // The control register or core of a privileged builtin.
+  EXPECT_FIELD_DIFFERENT(instr.tac_builtin.number, 3);
 
   tac_init_instr(&right, TACRETURN);
   ok = tac_expect_body_comparison("instruction type", &left, &right, false) && ok;

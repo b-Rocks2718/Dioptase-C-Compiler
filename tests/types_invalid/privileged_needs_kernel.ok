@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_needs_kernel.c:2:17: __builtin_tlbc is a privileged instruction, which raises an exception in user mode (docs/ISA.md, "Privileged Instructions"); it is only available to a kernel, compiled with -kernel

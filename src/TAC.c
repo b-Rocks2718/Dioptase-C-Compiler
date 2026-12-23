@@ -221,8 +221,78 @@ const char* tac_builtin_op_name(enum TACBuiltinOp op) {
       return "AtomicLoad";
     case TAC_ATOMIC_STORE:
       return "AtomicStore";
+    case TAC_CR_READ:
+      return "CrRead";
+    case TAC_CR_WRITE:
+      return "CrWrite";
+    case TAC_R31_READ:
+      return "R31Read";
+    case TAC_R31_WRITE:
+      return "R31Write";
+    case TAC_TLB_READ:
+      return "TlbRead";
+    case TAC_TLB_WRITE:
+      return "TlbWrite";
+    case TAC_TLB_INVALIDATE:
+      return "TlbInvalidate";
+    case TAC_TLB_CLEAR:
+      return "TlbClear";
+    case TAC_IPI:
+      return "Ipi";
+    case TAC_MODE_SLEEP:
+      return "ModeSleep";
+    case TAC_MODE_HALT:
+      return "ModeHalt";
   }
   return "Builtin?";
+}
+
+bool tac_builtin_has_result(enum TACBuiltinOp op) {
+  switch (op) {
+    case TAC_ATOMIC_EXCHANGE:
+    case TAC_ATOMIC_FETCH_ADD:
+    case TAC_ATOMIC_LOAD:
+    case TAC_CR_READ:
+    case TAC_R31_READ:
+    case TAC_TLB_READ:
+      return true;
+    case TAC_ATOMIC_STORE:
+    case TAC_CR_WRITE:
+    case TAC_R31_WRITE:
+    case TAC_TLB_WRITE:
+    case TAC_TLB_INVALIDATE:
+    case TAC_TLB_CLEAR:
+    case TAC_IPI:
+    case TAC_MODE_SLEEP:
+    case TAC_MODE_HALT:
+      return false;
+  }
+  return false;
+}
+
+bool tac_builtin_is_pure_read(enum TACBuiltinOp op) {
+  switch (op) {
+    case TAC_CR_READ:
+    case TAC_R31_READ:
+    case TAC_TLB_READ:
+      return true;
+    // An atomic load is not in this list: it stands for an access the
+    // program asked for by name, like a volatile read, and it stays.
+    case TAC_ATOMIC_LOAD:
+    case TAC_ATOMIC_EXCHANGE:
+    case TAC_ATOMIC_FETCH_ADD:
+    case TAC_ATOMIC_STORE:
+    case TAC_CR_WRITE:
+    case TAC_R31_WRITE:
+    case TAC_TLB_WRITE:
+    case TAC_TLB_INVALIDATE:
+    case TAC_TLB_CLEAR:
+    case TAC_IPI:
+    case TAC_MODE_SLEEP:
+    case TAC_MODE_HALT:
+      return false;
+  }
+  return false;
 }
 
 // Build a one-element list, or an empty list if instr is NULL.
@@ -1934,10 +2004,126 @@ static struct TACInstrList atomic_call_to_TAC(struct Slice* func_name, struct Ex
   return instrs;
 }
 
+// Lower the next argument of a builtin call to a value and step to the one
+// after it. Typechecking has compared the argument count with the builtin
+// table, so running out of arguments here is a compiler bug.
+static struct Val* builtin_arg_to_TAC(struct Slice* func_name, const struct Expr* call,
+                                      struct ArgList** arg, struct TACInstrList* instrs) {
+  if (*arg == NULL) {
+    tac_error_at(call->loc,
+                 "a builtin call reached TAC lowering with fewer arguments than its "
+                 "operation reads; typechecking checks the count against the builtin table");
+  }
+  struct Val* val = (struct Val*)arena_alloc(sizeof(struct Val));
+  concat_TAC_instrs(instrs, expr_to_TAC_convert(func_name, (*arg)->arg, val));
+  *arg = (*arg)->next;
+  return val;
+}
+
+// Lower a call to a privileged builtin (builtins.h). result is NULL when the
+// caller throws the value away.
+static struct TACInstrList privileged_call_to_TAC(struct Slice* func_name, struct Expr* expr,
+                                                  const struct Builtin* builtin,
+                                                  struct ExprResult* result) {
+  // AST:
+  // __builtin_op([number, ][operand, ...])
+  // TAC:
+  // <operands>, from left to right
+  // Builtin op dst, operands
+  //
+  // __builtin_crmv_write gives the register's old value, so it is two
+  // instructions, in the order of the assembly routines it replaces
+  // (`mov r1, imr; mov imr, r0`):
+  // <value>
+  // Copy tmp, value       (not for a constant)
+  // CrRead dst, crN
+  // CrWrite crN, tmp
+  //
+  // What a read produces is only wanted when the caller takes it. With no
+  // place for the value, a read is not emitted at all, which leaves a
+  // discarded __builtin_crmv_write as the write alone, also when the
+  // optimizer is off.
+  struct ArgList* arg = expr->expr.fun_call_expr.args;
+  struct TACInstr* instr = tac_instr_create(TACBUILTIN);
+  struct TACBuiltin* priv = &instr->instr.tac_builtin;
+  priv->op = builtin->op;
+  struct TACInstrList instrs = tac_instr_list(NULL);
+
+  if (priv->op == TAC_CR_READ || priv->op == TAC_CR_WRITE || priv->op == TAC_IPI) {
+    // The register or core number. Typechecking has checked that it is a
+    // constant and in range, so the conversion to int keeps its value.
+    uint64_t number = 0;
+    if (arg == NULL || !eval_const(arg->arg, &number)) {
+      tac_error_at(expr->loc,
+                   "%s reached TAC lowering without a constant first argument; "
+                   "typechecking requires an integer constant expression there",
+                   builtin->name);
+    }
+    priv->number = (int)number;
+    arg = arg->next;
+  }
+  switch (priv->op) {
+    case TAC_CR_WRITE:
+    case TAC_R31_WRITE:
+      priv->value = builtin_arg_to_TAC(func_name, expr, &arg, &instrs);
+      break;
+    case TAC_TLB_READ:
+    case TAC_TLB_INVALIDATE:
+      priv->addr = builtin_arg_to_TAC(func_name, expr, &arg, &instrs);
+      break;
+    case TAC_TLB_WRITE:
+      // __builtin_tlbw(entry, vaddr), the operand order of `tlbw rA, rB`.
+      priv->value = builtin_arg_to_TAC(func_name, expr, &arg, &instrs);
+      priv->addr = builtin_arg_to_TAC(func_name, expr, &arg, &instrs);
+      break;
+    default:
+      break;
+  }
+
+  struct Val* value = NULL;
+  if (result != NULL && priv->op == TAC_CR_WRITE) {
+    // The value to write is complete before the register is read, as an
+    // argument is before the call to the routine this replaces. A variable is
+    // an operand that the generated code loads where an instruction uses it.
+    // For a static `next` in `old = __builtin_crmv_write(3, next)` that would
+    // be after the read, and an interrupt between the two could change what
+    // gets written. The copy puts the load in front of the read. Copy
+    // propagation keeps the copy of everything an interrupt can reach,
+    // because the read is a builtin (TAC.h, "Builtins as barriers"). A
+    // constant has nothing to load.
+    if (priv->value->val_type != CONSTANT) {
+      struct Val* complete = make_temp(func_name, tac_builtin_type(UINT_TYPE));
+      tac_emit(&instrs, tac_copy_of(TACCOPY, complete, priv->value));
+      priv->value = complete;
+    }
+    value = make_temp(func_name, expr->value_type);
+    struct TACInstr* read = tac_instr_create(TACBUILTIN);
+    read->instr.tac_builtin.op = TAC_CR_READ;
+    read->instr.tac_builtin.dst = value;
+    read->instr.tac_builtin.number = priv->number;
+    tac_emit(&instrs, read);
+  } else if (result != NULL && tac_builtin_has_result(priv->op)) {
+    value = make_temp(func_name, expr->value_type);
+    priv->dst = value;
+  }
+  if (!tac_builtin_is_pure_read(priv->op) || priv->dst != NULL) {
+    tac_emit(&instrs, instr);
+  }
+
+  if (result != NULL) {
+    result->type = PLAIN_OPERAND;
+    result->val = value;
+  }
+  return instrs;
+}
+
 struct TACInstrList call_to_TAC(struct Slice* func_name, struct Expr* expr, struct ExprResult* result, bool is_tail_call) {
   const struct Builtin* builtin = call_builtin(expr);
   if (builtin != NULL && builtin->kind == BUILTIN_ATOMIC) {
     return atomic_call_to_TAC(func_name, expr, builtin, result);
+  }
+  if (builtin != NULL && builtin->kind == BUILTIN_PRIVILEGED) {
+    return privileged_call_to_TAC(func_name, expr, builtin, result);
   }
 
   struct Val* args = NULL;
@@ -3405,7 +3591,8 @@ bool compare_instrs(struct TACInstr* instr1, struct TACInstr* instr2) {
               instr1->instr.tac_builtin.dst == instr2->instr.tac_builtin.dst &&
               instr1->instr.tac_builtin.addr == instr2->instr.tac_builtin.addr &&
               instr1->instr.tac_builtin.value == instr2->instr.tac_builtin.value &&
-              instr1->instr.tac_builtin.offset == instr2->instr.tac_builtin.offset);
+              instr1->instr.tac_builtin.offset == instr2->instr.tac_builtin.offset &&
+              instr1->instr.tac_builtin.number == instr2->instr.tac_builtin.number);
   }
 
   return false;

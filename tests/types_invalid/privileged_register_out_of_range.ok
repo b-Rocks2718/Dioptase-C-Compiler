@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_register_out_of_range.c:2:30: __builtin_crmv_read names control register 13, but docs/ISA.md defines cr0 to cr12

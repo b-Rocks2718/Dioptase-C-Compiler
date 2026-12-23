@@ -29,6 +29,16 @@ struct Type kVoidType = { .type = VOID_TYPE };
 
 static bool typecheck_had_error;
 
+// Whether the program is compiled with -kernel, so that it runs in kernel
+// mode and may use the privileged builtins.
+static bool typecheck_kernel_mode;
+
+// Whether the TAC interpreter is going to run the program (-interp). It has
+// no control registers, no TLB and no other cores, so the privileged builtins
+// are refused here, where the error has a place in the source and the
+// compiler still exits in the ordinary way.
+static bool typecheck_interpreted;
+
 // Apply the integer promotions to the integer operand of pointer arithmetic
 // (C11 6.5.6p8 scales the promoted value by the pointee size). Without the
 // cast, TAC lowering would scale the offset in the operand's own type, so a
@@ -122,8 +132,10 @@ static enum StorageClass merge_storage_class(enum StorageClass existing,
 
 // Typecheck every declaration in a program.
 // Returns true on success; false on any type error.
-bool typecheck_program(struct Program* program) {
+bool typecheck_program(struct Program* program, bool kernel_mode, bool interpreted) {
   typecheck_had_error = false;
+  typecheck_kernel_mode = kernel_mode;
+  typecheck_interpreted = interpreted;
   global_symbol_table = create_symbol_table(1024);
   global_type_table = create_type_table(1024);
 
@@ -2439,6 +2451,125 @@ static bool typecheck_atomic_call(struct Expr* call, const struct Builtin* built
   return true;
 }
 
+// Numbers docs/ISA.md gives a meaning of their own. Every control register
+// number from 0 to kLastControlRegister that is not named here is a register
+// that crmv reads and writes ("Control Registers").
+enum {
+  kControlRegisterIsr = 2,             // read-only to crmv; eoi acknowledges interrupts
+  kControlRegisterCid = 9,             // the read-only core ID
+  kFirstReservedControlRegister = 10,  // cr10 and cr11: crmv raises an invalid
+  kLastReservedControlRegister = 11,   // instruction exception
+  kLastControlRegister = 12,           // cr12, TLBF
+  kLastIpiCore = 3,                    // `ipi n` encodes the core in two bits
+};
+
+// Evaluate the first argument of a privileged builtin that names a control
+// register or a core. The number is part of the instruction's encoding, so it
+// has to be an integer constant expression; `what` is how the diagnostic
+// calls it ("a control register"). A negative number comes back as a value
+// above every valid one.
+static bool eval_builtin_number(struct ArgList* arg, const struct Builtin* builtin,
+                                const char* what, uint64_t* out_number) {
+  if (!typecheck_convert_expr(&arg->arg)) {
+    return false;
+  }
+  if (!is_arithmetic_type(arg->arg->value_type) || !eval_const(arg->arg, out_number)) {
+    type_error_at(arg->arg->loc,
+                  "the first argument of %s names %s, which the instruction encodes, so "
+                  "it must be an integer constant expression, but it is not one",
+                  builtin->name, what);
+    return false;
+  }
+  return true;
+}
+
+// Print number as the program wrote it: eval_const sign-extends the value of
+// a signed type to 64 bits.
+static void format_builtin_number(char* buffer, size_t size, uint64_t number,
+                                  struct Type* type) {
+  if (is_signed_type(type)) {
+    snprintf(buffer, size, "%lld", (long long)number);
+  } else {
+    snprintf(buffer, size, "%llu", (unsigned long long)number);
+  }
+}
+
+// Typecheck a call to a privileged builtin (builtins.h): it needs -kernel and
+// a program that is not going to be interpreted, a control register or core
+// number is checked against docs/ISA.md, and every other argument is
+// converted to unsigned int as for a declared parameter.
+static bool typecheck_privileged_call(struct Expr* call, const struct Builtin* builtin) {
+  if (!typecheck_kernel_mode) {
+    type_error_at(call->loc,
+                  "%s is a privileged instruction, which raises an exception in user "
+                  "mode (docs/ISA.md, \"Privileged Instructions\"); it is only "
+                  "available to a kernel, compiled with -kernel",
+                  builtin->name);
+    return false;
+  }
+  if (typecheck_interpreted) {
+    type_error_at(call->loc,
+                  "%s is a privileged instruction, which the TAC interpreter (-interp) "
+                  "cannot run: it has no control registers, no TLB and no other cores; "
+                  "the program needs an emulator or the machine",
+                  builtin->name);
+    return false;
+  }
+
+  struct ArgList* arg = call->expr.fun_call_expr.args;
+  bool names_register = builtin->op == TAC_CR_READ || builtin->op == TAC_CR_WRITE;
+  if (arg != NULL && (names_register || builtin->op == TAC_IPI)) {
+    uint64_t number = 0;
+    if (!eval_builtin_number(arg, builtin, names_register ? "a control register" : "a core",
+                             &number)) {
+      return false;
+    }
+    char written[32];
+    format_builtin_number(written, sizeof(written), number, arg->arg->value_type);
+    if (!names_register) {
+      if (number > kLastIpiCore) {
+        type_error_at(arg->arg->loc,
+                      "%s interrupts core 0 to %d, the cores `ipi n` can encode, but "
+                      "the call names core %s",
+                      builtin->name, (int)kLastIpiCore, written);
+        return false;
+      }
+    } else if (number > kLastControlRegister) {
+      type_error_at(arg->arg->loc,
+                    "%s names control register %s, but docs/ISA.md defines cr0 to cr%d",
+                    builtin->name, written, (int)kLastControlRegister);
+      return false;
+    } else if (number >= kFirstReservedControlRegister &&
+               number <= kLastReservedControlRegister) {
+      type_error_at(arg->arg->loc,
+                    "%s names control register %s, which docs/ISA.md reserves: crmv "
+                    "with cr%d or cr%d raises an invalid instruction exception",
+                    builtin->name, written, (int)kFirstReservedControlRegister,
+                    (int)kLastReservedControlRegister);
+      return false;
+    } else if (builtin->op == TAC_CR_WRITE &&
+               (number == kControlRegisterIsr || number == kControlRegisterCid)) {
+      type_error_at(arg->arg->loc,
+                    "%s writes control register %s, which docs/ISA.md makes read-only: "
+                    "%s",
+                    builtin->name, written,
+                    number == kControlRegisterIsr
+                        ? "ISR changes through eoi, not crmv"
+                        : "CID is the fixed number of the core");
+      return false;
+    }
+    arg = arg->next;
+  }
+
+  for (; arg != NULL; arg = arg->next) {
+    if (!typecheck_convert_expr(&arg->arg) || !convert_by_assignment(&arg->arg, &kUIntType)) {
+      return false;
+    }
+  }
+  call->value_type = builtin->unsigned_result ? &kUIntType : &kVoidType;
+  return true;
+}
+
 // Typecheck a call to a compiler builtin (builtins.h) and give the call the
 // builtin's result type. Identifier resolution has already established that
 // no declaration shadows the name.
@@ -2468,6 +2599,8 @@ static bool typecheck_builtin_call(struct Expr* call, const struct Builtin* buil
     }
     case BUILTIN_ATOMIC:
       return typecheck_atomic_call(call, builtin);
+    case BUILTIN_PRIVILEGED:
+      return typecheck_privileged_call(call, builtin);
   }
   type_error_at(call->loc, "builtin %s has kind %d, which typechecking does not know",
                 builtin->name, (int)builtin->kind);

@@ -1,0 +1,366 @@
+Key: reads.tmp.0
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: reads.tmp.1
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: reads.tmp.2
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: reads.tmp.3
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: reads.tmp.4
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: entry.12
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: epc.13
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: unused_reads
+  Type: func(ret_type=void, param_types=[uint, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: entry.3
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: entry.8
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: unused_reads.tmp.5
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: unused_reads.tmp.6
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: unused_reads.tmp.7
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: unused_reads.tmp.8
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: reads
+  Type: func(ret_type=uint, param_types=[uint, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: core.6
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: sleep
+  Type: func(ret_type=void, param_types=[])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: seen
+  Type: uint
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+Key: mapped
+  Type: int
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+Key: vaddr.4
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: vaddr.5
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: vaddr.9
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: user_sp.7
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: map
+  Type: func(ret_type=void, param_types=[uint, uint, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: core.10
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: user_sp.11
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: pending
+  Type: int
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+TACProg
+    StaticVar seen local type=uint <no inits>
+    StaticVar mapped local type=int <no inits>
+    StaticVar pending local type=int <no inits>
+    Func sleep global
+        Params: <none>
+        Body:
+            Copy Var(pending), Const(1)
+            ModeSleep
+            Copy Var(pending), Const(0)
+            Return Const(0)
+    Func map global
+        Params: entry.3, vaddr.4
+        Body:
+            Copy Var(mapped), Const(1)
+            TlbWrite Var(vaddr.4), Var(entry.3)
+            Copy Var(mapped), Const(2)
+            TlbInvalidate Var(vaddr.4)
+            Copy Var(mapped), Const(3)
+            TlbClear
+            Copy Var(mapped), Const(4)
+            Ipi 1
+            Copy Var(mapped), Const(5)
+            R31Write Var(vaddr.4)
+            Copy Var(mapped), Const(6)
+            Return Const(0)
+    Func reads global
+        Params: vaddr.5
+        Body:
+            Copy Var(seen), Const(1)
+            CrRead Var(reads.tmp.0), cr9
+            Copy Var(core.6), Var(reads.tmp.0)
+            Copy Var(seen), Const(2)
+            R31Read Var(reads.tmp.1)
+            Copy Var(user_sp.7), Var(reads.tmp.1)
+            Copy Var(seen), Const(3)
+            TlbRead Var(reads.tmp.2), Var(vaddr.5)
+            Copy Var(entry.8), Var(reads.tmp.2)
+            Copy Var(seen), Const(4)
+            Binary AddOp Var(reads.tmp.3), Var(core.6), Var(user_sp.7)
+            Binary AddOp Var(reads.tmp.4), Var(reads.tmp.3), Var(entry.8)
+            Return Var(reads.tmp.4)
+            Return Const(0)
+    Func unused_reads global
+        Params: vaddr.9
+        Body:
+            Copy Var(seen), Const(4)
+            CrWrite cr4, Const(0)
+            Return Const(0)
+Function sleep
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(pending), Const(1)
+    ModeSleep
+    Copy Var(pending), Const(0)
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]
+
+Function map
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(mapped), Const(1)
+    TlbWrite Var(vaddr.4), Var(entry.3)
+    Copy Var(mapped), Const(2)
+    TlbInvalidate Var(vaddr.4)
+    Copy Var(mapped), Const(3)
+    TlbClear
+    Copy Var(mapped), Const(4)
+    Ipi 1
+    Copy Var(mapped), Const(5)
+    R31Write Var(vaddr.4)
+    Copy Var(mapped), Const(6)
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]
+
+Function reads
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(seen), Const(1)
+    CrRead Var(reads.tmp.0), cr9
+    Copy Var(core.6), Var(reads.tmp.0)
+    Copy Var(seen), Const(2)
+    R31Read Var(reads.tmp.1)
+    Copy Var(user_sp.7), Var(reads.tmp.1)
+    Copy Var(seen), Const(3)
+    TlbRead Var(reads.tmp.2), Var(vaddr.5)
+    Copy Var(entry.8), Var(reads.tmp.2)
+    Copy Var(seen), Const(4)
+    Binary AddOp Var(reads.tmp.3), Var(core.6), Var(user_sp.7)
+    Binary AddOp Var(reads.tmp.4), Var(reads.tmp.3), Var(entry.8)
+    Return Var(reads.tmp.4)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]
+
+Function unused_reads
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(seen), Const(4)
+    CrWrite cr4, Const(0)
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]

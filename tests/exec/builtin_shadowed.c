@@ -11,6 +11,7 @@
 #define __atomic_fetch_add own_fetch_add
 #define __atomic_load_n own_load_n
 #define __builtin_popcount own_popcount
+#define __builtin_tlbc own_tlbc
 #endif
 
 /* Subtracts, and returns the new value. */
@@ -26,11 +27,20 @@ int __builtin_popcount(unsigned value) {
   return 77;
 }
 
+/* The name of a privileged builtin, in a program that is not a kernel. */
+static int flushes;
+void __builtin_tlbc(void) {
+  flushes = flushes + 1;
+}
+
 int main(void) {
   int word = 10;
   if (__atomic_fetch_add(&word, 3) != 7 || word != 7) return 1;
   if (__atomic_load_n(&word) != 7 + 1000) return 2;
   if (__builtin_popcount(0xFF) != 77) return 3;
+  __builtin_tlbc();
+  __builtin_tlbc();
+  if (flushes != 2) return 4;
   return 0;
 }
 

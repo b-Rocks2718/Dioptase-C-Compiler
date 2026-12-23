@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_register_negative.c:2:31: __builtin_crmv_write names control register -1, but docs/ISA.md defines cr0 to cr12

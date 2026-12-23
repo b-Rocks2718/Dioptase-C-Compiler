@@ -337,6 +337,19 @@ enum TACBuiltinOp {
   TAC_ATOMIC_FETCH_ADD, // dst = word; word = word + value   fada
   TAC_ATOMIC_LOAD,      // dst = word                        lwa
   TAC_ATOMIC_STORE,     // word = value                      swa
+  // Privileged instructions (docs/ISA.md, "Privileged Instructions"). The
+  // type checker admits their builtins only with -kernel.
+  TAC_CR_READ,        // dst = control register `number`       crmv rA, crN
+  TAC_CR_WRITE,       // control register `number` = value     crmv crN, rB
+  TAC_R31_READ,       // dst = r31, not the kernel's alias     crmv rA, r31
+  TAC_R31_WRITE,      // r31, not the kernel's alias, = value  crmv r31, rB
+  TAC_TLB_READ,       // dst = TLB entry for addr, 0 if none   tlbr rA, rB
+  TAC_TLB_WRITE,      // TLB entry for addr = value            tlbw rA, rB
+  TAC_TLB_INVALIDATE, // drop the TLB entry for addr           tlbi rB
+  TAC_TLB_CLEAR,      // drop every TLB entry                  tlbc
+  TAC_IPI,            // interrupt core `number`               ipi n
+  TAC_MODE_SLEEP,     // sleep until an interrupt              mode sleep
+  TAC_MODE_HALT,      // halt until reset                      mode halt
 };
 
 // A compiler builtin that does more than compute a value from its operands
@@ -365,16 +378,30 @@ enum TACBuiltinOp {
 // Variables that only their own assignments change, the locals and
 // temporaries whose address is never taken, keep everything known about them
 // across a builtin. That is the gain over the call.
+//
+// One exception to "never removes it": a builtin that only reads a control
+// register, r31 or a TLB entry (tac_builtin_is_pure_read) changes nothing, so
+// a pass may remove one whose result nothing uses. It is a barrier like the
+// others while it is there, and two of them are never merged: what they read
+// can change between them without this function doing anything. Two reads
+// of the core ID differ when the thread has moved to another core.
 struct TACBuiltin {
   enum TACBuiltinOp op;
-  // The value the word held before; NULL for a store, and for an exchange or
+  // The value read: what the word, control register, r31 or TLB entry held.
+  // NULL for an operation that reads nothing, and for an exchange or
   // fetch-add whose result the program does not use.
   struct Val* dst;
+  // Atomics: the address of the word, before offset is added. TLB
+  // operations: the virtual address. NULL for the others.
   struct Val* addr;
-  // The value written or added; NULL for a load.
+  // The value written or added, for TAC_TLB_WRITE the entry. NULL for an
+  // operation that writes nothing.
   struct Val* value;
-  // Constant byte displacement added to addr, as in TACLoad.
+  // Atomics: constant byte displacement added to addr, as in TACLoad.
   int offset;
+  // TAC_CR_READ and TAC_CR_WRITE: the control register. TAC_IPI: the core.
+  // The instruction encodes both, so they are constants and not values.
+  int number;
 };
 
 // Select the concrete TAC instruction payload identified by TacInstrType.
@@ -601,6 +628,14 @@ struct TACOperands tac_instr_operands(struct TACInstr* instr);
 
 // The name of a builtin operation in the TAC and ASM listings.
 const char* tac_builtin_op_name(enum TACBuiltinOp op);
+
+// Whether op produces a value, the dst of struct TACBuiltin.
+bool tac_builtin_has_result(enum TACBuiltinOp op);
+
+// Whether op only reads machine state that it does not change. These are the
+// builtins a pass may remove when their result is unused (struct TACBuiltin,
+// "Builtins as barriers").
+bool tac_builtin_is_pure_read(enum TACBuiltinOp op);
 
 struct Val* tac_make_const(uint64_t value, struct Type* type);
 

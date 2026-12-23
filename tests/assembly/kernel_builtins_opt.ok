@@ -1,0 +1,118 @@
+	
+	.data
+	.align 4
+next_mask:
+	.space 4
+	
+	.text
+
+	.global get_core_id
+get_core_id:
+	crmv r1, cr9
+	ret
+
+	.global interrupts_disable
+interrupts_disable:
+	crmv r1, cr3
+	crmv cr3, r0
+	ret
+
+	.global interrupts_restore
+interrupts_restore:
+	crmv cr3, r1
+	mov r1 r0
+	ret
+
+	.global set_pid
+set_pid:
+	crmv r19, cr1
+	crmv cr1, r1
+	mov r1 r19
+	ret
+
+	.global swap_mask
+swap_mask:
+	lw r19, [next_mask]
+	crmv r1, cr3
+	crmv cr3, r19
+	ret
+
+	.global get_user_sp
+get_user_sp:
+	crmv r1, sp
+	ret
+
+	.global set_user_sp
+set_user_sp:
+	crmv sp, r1
+	mov r1 r0
+	ret
+
+	.global tlb_read
+tlb_read:
+	tlbr r1, r1
+	ret
+
+	.global tlb_write
+tlb_write:
+	tlbw r2, r1
+	mov r1 r0
+	ret
+
+	.global tlb_invalidate
+tlb_invalidate:
+	tlbi r1
+	mov r1 r0
+	ret
+
+	.global tlb_flush
+tlb_flush:
+	tlbc
+	mov r1 r0
+	ret
+
+	.global wakeup_core_2
+wakeup_core_2:
+	ipi 2
+	mov r1 r0
+	ret
+
+	.global mode_sleep
+mode_sleep:
+	mode sleep
+	mov r1 r0
+	ret
+
+	.global shutdown
+shutdown:
+	mode halt
+	mov r1 r0
+	ret
+
+	.global unused
+unused:
+	mov r1 r0
+	ret
+
+	.global discarded
+discarded:
+	mov r19 r0
+	cmp r0 r1
+	bae discarded.for.15.break
+discarded.rotated.0:
+	add r19 r19 1
+	add r9 r0 5
+	crmv cr1, r9
+	cmp r19 r1
+	bb discarded.rotated.0
+discarded.for.15.break:
+	cmp r19 r0
+	bbe discarded.for.16.break
+discarded.rotated.1:
+	add r19 r19 -1
+	cmp r19 r0
+	ba discarded.rotated.1
+discarded.for.16.break:
+	crmv cr3, r1
+	mov r1 r0
+	ret

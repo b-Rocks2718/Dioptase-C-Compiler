@@ -120,6 +120,8 @@ enum MachineFormat {
   FMT_MEM_BASE,   // mn ra, [rb, imm]
   FMT_MEM_LABEL,  // mn ra, [label] / [rb, label] / [rb, imm]
   FMT_ATOMIC,     // mn ra, rc, [rb, imm]
+  FMT_FROM_CR,    // mn ra, crN
+  FMT_TO_CR,      // mn crN, rb
   FMT_TARGET,     // mn label|imm         (branches, call, jmp, .fill)
   FMT_LABEL,      // mn label             (.global)
   FMT_IMM,        // mn imm               (.fild, .filb, .space, .align)
@@ -185,6 +187,16 @@ static const struct {
   [MACHINE_LB] = {"lb", FMT_MEM_LABEL},
   [MACHINE_SWPA] = {"swpa", FMT_ATOMIC},
   [MACHINE_FADA] = {"fada", FMT_ATOMIC},
+  [MACHINE_CRMV_FROM_CR] = {"crmv", FMT_FROM_CR},
+  [MACHINE_CRMV_TO_CR] = {"crmv", FMT_TO_CR},
+  [MACHINE_CRMV] = {"crmv", FMT_REG2_COMMA},
+  [MACHINE_TLBR] = {"tlbr", FMT_REG2_COMMA},
+  [MACHINE_TLBW] = {"tlbw", FMT_REG2_COMMA},
+  [MACHINE_TLBI] = {"tlbi", FMT_REG1},
+  [MACHINE_TLBC] = {"tlbc", FMT_BARE},
+  [MACHINE_IPI] = {"ipi", FMT_IMM},
+  [MACHINE_MODE_SLEEP] = {"mode sleep", FMT_BARE},
+  [MACHINE_MODE_HALT] = {"mode halt", FMT_BARE},
   [MACHINE_BR] = {"br", FMT_REG2_COMMA},
   [MACHINE_BZ] = {"bz", FMT_TARGET},
   [MACHINE_BNZ] = {"bnz", FMT_TARGET},
@@ -338,6 +350,15 @@ static bool write_table_instr(FILE* out, const struct MachineInstr* instr) {
       write_reg(out, in->atomic.rc);
       fputs(", ", out);
       write_mem_operand(out, in->atomic.rb, in->atomic.imm);
+      break;
+    case FMT_FROM_CR:
+      fputc(' ', out);
+      write_reg(out, in->control.reg);
+      fprintf(out, ", cr%d", in->control.cr);
+      break;
+    case FMT_TO_CR:
+      fprintf(out, " cr%d, ", in->control.cr);
+      write_reg(out, in->control.reg);
       break;
     case FMT_TARGET:
       fputc(' ', out);

@@ -1143,7 +1143,7 @@ static void lower_store(struct Emitter* e, struct AsmInstr* cur) {
 // rA is never r0. An unused result goes to scratch A instead (builtin_to_asm
 // in asm_gen.c), because docs/ISA.md does not say either what an atomic
 // instruction does when rA is r0.
-static void lower_builtin(struct Emitter* e, const struct AsmBuiltin* builtin) {
+static void lower_atomic(struct Emitter* e, const struct AsmBuiltin* builtin) {
   enum MachineInstrType type =
       builtin->op == TAC_ATOMIC_EXCHANGE ? MACHINE_SWPA : MACHINE_FADA;
   enum Reg addr_reg = load_operand(e, builtin->addr, kScratchRegA, R0);
@@ -1165,6 +1165,87 @@ static void lower_builtin(struct Emitter* e, const struct AsmBuiltin* builtin) {
   instr->instr.atomic.imm = offset;
 
   store_operand(e, builtin->dst, dst_reg);
+}
+
+// `crmv rA, crN` or `crmv crN, rB`, by type.
+static void emit_control(struct Emitter* e, enum MachineInstrType type, enum Reg reg, int cr) {
+  struct MachineInstr* instr = emit(e, type);
+  instr->instr.control.reg = reg;
+  instr->instr.control.cr = cr;
+}
+
+// Lower a builtin to its instruction. For the privileged ones (docs/ISA.md,
+// "Privileged Instructions") an operand that has a register is used where it
+// is and the others go through the scratch registers: an address or a lone
+// value in A, the entry of a tlbw in B, and a result in A when the
+// destination is in memory. A zero is read from r0, so `crmv cr3, r0` turns
+// the interrupts off.
+//
+// `tlbr rA, rB` may name one register twice, as the assembly routine this
+// replaces did (`tlbr r1, r1`).
+//
+// In `crmv rA, r31` and `crmv r31, rB`, r31 is the register itself. Everywhere
+// else in kernel code the name stands for cr8, the kernel's stack pointer, so
+// these two do not touch the stack this function runs on (docs/ISA.md: "The
+// crmv instruction always accesses the architectural r31").
+static void lower_builtin(struct Emitter* e, const struct AsmBuiltin* builtin) {
+  // The register a result is produced in before store_operand moves it home.
+  enum Reg dst_reg = builtin->dst != NULL && builtin->dst->type == OPERAND_REG
+                         ? builtin->dst->op.reg.reg
+                         : kScratchRegA;
+  switch (builtin->op) {
+    case TAC_ATOMIC_EXCHANGE:
+    case TAC_ATOMIC_FETCH_ADD:
+      lower_atomic(e, builtin);
+      return;
+    case TAC_CR_READ:
+      emit_control(e, MACHINE_CRMV_FROM_CR, dst_reg, builtin->number);
+      store_operand(e, builtin->dst, dst_reg);
+      return;
+    case TAC_CR_WRITE:
+      emit_control(e, MACHINE_CRMV_TO_CR, load_operand(e, builtin->value, kScratchRegA, R0),
+                   builtin->number);
+      return;
+    case TAC_R31_READ:
+      emit_reg2(e, MACHINE_CRMV, dst_reg, R31);
+      store_operand(e, builtin->dst, dst_reg);
+      return;
+    case TAC_R31_WRITE:
+      emit_reg2(e, MACHINE_CRMV, R31, load_operand(e, builtin->value, kScratchRegA, R0));
+      return;
+    case TAC_TLB_READ:
+      emit_reg2(e, MACHINE_TLBR, dst_reg, load_operand(e, builtin->addr, kScratchRegA, R0));
+      store_operand(e, builtin->dst, dst_reg);
+      return;
+    case TAC_TLB_WRITE: {
+      enum Reg addr_reg = load_operand(e, builtin->addr, kScratchRegA, R0);
+      enum Reg entry_reg = load_operand(e, builtin->value, kScratchRegB, addr_reg);
+      emit_reg2(e, MACHINE_TLBW, entry_reg, addr_reg);
+      return;
+    }
+    case TAC_TLB_INVALIDATE:
+      emit_reg1(e, MACHINE_TLBI, load_operand(e, builtin->addr, kScratchRegA, R0));
+      return;
+    case TAC_TLB_CLEAR:
+      emit(e, MACHINE_TLBC);
+      return;
+    case TAC_IPI:
+      emit_target(e, MACHINE_IPI, NULL, builtin->number);
+      return;
+    case TAC_MODE_SLEEP:
+      emit(e, MACHINE_MODE_SLEEP);
+      return;
+    case TAC_MODE_HALT:
+      emit(e, MACHINE_MODE_HALT);
+      return;
+    case TAC_ATOMIC_LOAD:
+    case TAC_ATOMIC_STORE:
+      // A volatile load or store by now (builtin_to_asm in asm_gen.c).
+      break;
+  }
+  codegen_errorf(e, "builtin operation %d (%s) has no machine instruction of its own; "
+                 "instruction selection should have chosen a load or store for it",
+                 (int)builtin->op, tac_builtin_op_name(builtin->op));
 }
 
 // Return whether a and b are the same frame slot or the same static location.

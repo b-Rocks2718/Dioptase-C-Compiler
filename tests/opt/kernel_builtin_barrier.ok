@@ -1,0 +1,347 @@
+Key: entry.14
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: was.6
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: shared
+  Type: int
+  Attributes:
+    Attr Type: Static Variable
+    Init Type: Tentative
+    Is Defined: false
+    Storage Class: Static
+
+Key: first.9
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: probe
+  Type: func(ret_type=uint, param_types=[uint, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: vaddr.11
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: probe.tmp.10
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: probe.tmp.11
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: same_core
+  Type: func(ret_type=int, param_types=[])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: guarded.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: probe.tmp.6
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: probe.tmp.7
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: probe.tmp.8
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: probe.tmp.9
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: unguarded.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: second.10
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: same_core.tmp.3
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: same_core.tmp.4
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: same_core.tmp.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: sampled
+  Type: func(ret_type=int, param_types=[])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: before.8
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: amount.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: guarded.tmp.0
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: guarded.tmp.1
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: guarded.tmp.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: guarded
+  Type: func(ret_type=int, param_types=[int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: core.12
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: user_sp.13
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: old_pid.15
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+TACProg
+    StaticVar shared local type=int <no inits>
+    Func guarded global
+        Params: amount.4
+        Body:
+            Copy Var(unguarded.5), Var(shared)
+            CrRead Var(guarded.tmp.0), cr3
+            CrWrite cr3, Const(0)
+            Copy Var(guarded.7), Var(shared)
+            Binary AddOp Var(guarded.tmp.1), Var(shared), Var(amount.4)
+            Copy Var(shared), Var(guarded.tmp.1)
+            CrWrite cr3, Var(guarded.tmp.0)
+            Copy Var(shared), Const(0)
+            Binary AddOp Var(guarded.tmp.2), Var(unguarded.5), Var(guarded.7)
+            Return Var(guarded.tmp.2)
+    Func sampled global
+        Params: <none>
+        Body:
+            Copy Var(before.8), Var(shared)
+            CrWrite cr3, Const(0)
+            Return Var(before.8)
+    Func same_core global
+        Params: <none>
+        Body:
+            CrRead Var(same_core.tmp.3), cr9
+            CrRead Var(same_core.tmp.4), cr9
+            Binary SetEOp Var(same_core.tmp.5), Var(same_core.tmp.3), Var(same_core.tmp.4)
+            Return Var(same_core.tmp.5)
+    Func probe global
+        Params: vaddr.11
+        Body:
+            CrWrite cr1, Const(5)
+            Binary AddOp Var(probe.tmp.10), Var(vaddr.11), Const(4096)
+            TlbRead Var(probe.tmp.11), Var(probe.tmp.10)
+            Return Var(probe.tmp.11)
+Function guarded
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(unguarded.5), Var(shared)
+    CrRead Var(guarded.tmp.0), cr3
+    CrWrite cr3, Const(0)
+    Copy Var(guarded.7), Var(shared)
+    Binary AddOp Var(guarded.tmp.1), Var(shared), Var(amount.4)
+    Copy Var(shared), Var(guarded.tmp.1)
+    CrWrite cr3, Var(guarded.tmp.0)
+    Copy Var(shared), Const(0)
+    Binary AddOp Var(guarded.tmp.2), Var(unguarded.5), Var(guarded.7)
+    Return Var(guarded.tmp.2)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]
+
+Function sampled
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(before.8), Var(shared)
+    CrWrite cr3, Const(0)
+    Return Var(before.8)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]
+
+Function same_core
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    CrRead Var(same_core.tmp.3), cr9
+    CrRead Var(same_core.tmp.4), cr9
+    Binary SetEOp Var(same_core.tmp.5), Var(same_core.tmp.3), Var(same_core.tmp.4)
+    Return Var(same_core.tmp.5)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]
+
+Function probe
+CFG (3 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    CrWrite cr1, Const(5)
+    Binary AddOp Var(probe.tmp.10), Var(vaddr.11), Const(4096)
+    TlbRead Var(probe.tmp.11), Var(probe.tmp.10)
+    Return Var(probe.tmp.11)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+[EXIT]

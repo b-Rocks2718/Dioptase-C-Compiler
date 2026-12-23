@@ -233,8 +233,11 @@ static bool instruction_is_dead(struct TACInstr* instr,
       return false;
     case TACBUILTIN:
       // Runs exactly once where it stands, whether or not its result is used
-      // (TAC.h, "Builtins as barriers").
-      return false;
+      // (TAC.h, "Builtins as barriers"). The exception named there is a
+      // builtin that only reads machine state: with an unused result it does
+      // nothing at all.
+      return tac_builtin_is_pure_read(instr->instr.tac_builtin.op) &&
+             destination_is_dead(live, index, instr->instr.tac_builtin.dst);
   }
 
   fprintf(stderr,

@@ -622,29 +622,36 @@ static struct AsmInstr* asm_volatile_copy(bool is_write, struct Operand* dst, st
   return instr;
 }
 
-// Select the instruction for an atomic builtin. A word load or store is one
+// Where a builtin that reads puts the value. The instruction names a register
+// for it even when the program does not use it; that is scratch A, which is
+// free at every instruction and which register allocation does not hand out,
+// so the unused result costs nothing.
+static struct Operand* builtin_result_operand(const struct TACBuiltin* builtin) {
+  return builtin->dst != NULL ? tac_val_to_asm(builtin->dst)
+                              : reg_operand(kScratchRegA, &kWordType);
+}
+
+// Select the instruction for a builtin. An atomic word load or store is one
 // memory access and so atomic by itself; the volatile forms keep each a
-// separate access of the full word. An exchange or fetch-add becomes an
+// separate access of the full word. Every other builtin becomes an
 // AsmBuiltin.
 static struct AsmInstr* builtin_to_asm(const struct TACBuiltin* builtin) {
-  struct Operand* addr = tac_val_to_asm(builtin->addr);
+  struct Operand* addr = builtin->addr != NULL ? tac_val_to_asm(builtin->addr) : NULL;
+  struct Operand* value = builtin->value != NULL ? tac_val_to_asm(builtin->value) : NULL;
   if (builtin->op == TAC_ATOMIC_STORE) {
-    return asm_store(true, addr, tac_val_to_asm(builtin->value), builtin->offset, &kWordType);
+    return asm_store(true, addr, value, builtin->offset, &kWordType);
   }
-  // The other three name a register for the value read even when the program
-  // does not use it. Scratch A is free at every instruction and register
-  // allocation does not hand it out, so the unused result costs nothing.
-  struct Operand* dst = builtin->dst != NULL ? tac_val_to_asm(builtin->dst)
-                                             : reg_operand(kScratchRegA, &kWordType);
   if (builtin->op == TAC_ATOMIC_LOAD) {
-    return asm_load(true, dst, addr, builtin->offset);
+    return asm_load(true, builtin_result_operand(builtin), addr, builtin->offset);
   }
   struct AsmInstr* instr = new_asm_instr(ASM_BUILTIN);
   instr->instr.asm_builtin.op = builtin->op;
-  instr->instr.asm_builtin.dst = dst;
+  instr->instr.asm_builtin.dst =
+      tac_builtin_has_result(builtin->op) ? builtin_result_operand(builtin) : NULL;
   instr->instr.asm_builtin.addr = addr;
-  instr->instr.asm_builtin.value = tac_val_to_asm(builtin->value);
+  instr->instr.asm_builtin.value = value;
   instr->instr.asm_builtin.offset = builtin->offset;
+  instr->instr.asm_builtin.number = builtin->number;
   return instr;
 }
 
@@ -1948,9 +1955,16 @@ struct OperandSlots asm_operand_slots(struct AsmInstr* asm_instr) {
       add_slot(&slots, &in->asm_cmov.src, OPERAND_USE);
       break;
     case ASM_BUILTIN:
-      add_slot(&slots, &in->asm_builtin.dst, OPERAND_DEF);
-      add_slot(&slots, &in->asm_builtin.addr, OPERAND_USE);
-      add_slot(&slots, &in->asm_builtin.value, OPERAND_USE);
+      // Only the operands the operation has (struct AsmBuiltin).
+      if (in->asm_builtin.dst != NULL) {
+        add_slot(&slots, &in->asm_builtin.dst, OPERAND_DEF);
+      }
+      if (in->asm_builtin.addr != NULL) {
+        add_slot(&slots, &in->asm_builtin.addr, OPERAND_USE);
+      }
+      if (in->asm_builtin.value != NULL) {
+        add_slot(&slots, &in->asm_builtin.value, OPERAND_USE);
+      }
       break;
     case ASM_CALL:
     case ASM_TAIL_CALL:

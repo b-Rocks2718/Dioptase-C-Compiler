@@ -42,7 +42,10 @@ static const size_t kEmuExecFullTestListInitialCapacity = 8; // Handles small su
 static const size_t kEmuExecFullTestListGrowthFactor = 2; // Doubling keeps append amortized constant time.
 static const char kEmuExecFullTestSuffix[] = ".c";
 static const size_t kEmuExecFullTestSuffixLen = sizeof(kEmuExecFullTestSuffix) - 1;
-enum { kEmuExecFullBccFixedArgCount = 7 }; // Compiler, fixed output args, source, and NULL.
+// The macro a fixture tests to know that it is compiled for kernel mode and
+// run by this harness, the only one where privileged instructions work.
+static const char* kEmuExecFullKernelDefine = "-DEMU_EXEC_FULL";
+enum { kEmuExecFullBccFixedArgCount = 8 }; // Compiler, fixed output args, define, source, and NULL.
 
 enum { kEmuExecFullDefaultBccPathCount = 2 };
 static const char* const kEmuExecFullDefaultBccPaths[kEmuExecFullDefaultBccPathCount] = {
@@ -523,6 +526,7 @@ static bool emu_exec_full_compile_with_bcc_to_asm(const char* source_path,
   }
   bcc_argv[arg_index++] = "-s";
   bcc_argv[arg_index++] = "-kernel";
+  bcc_argv[arg_index++] = kEmuExecFullKernelDefine;
   bcc_argv[arg_index++] = "-o";
   bcc_argv[arg_index++] = out_path;
   bcc_argv[arg_index++] = source_path;

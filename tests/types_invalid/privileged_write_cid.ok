@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_write_cid.c:3:24: __builtin_crmv_write writes control register 9, which docs/ISA.md makes read-only: CID is the fixed number of the core

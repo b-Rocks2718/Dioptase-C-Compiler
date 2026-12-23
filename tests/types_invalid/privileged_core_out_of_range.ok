@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_core_out_of_range.c:2:17: __builtin_ipi interrupts core 0 to 3, the cores `ipi n` can encode, but the call names core 4

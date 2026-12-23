@@ -481,7 +481,9 @@ static bool tac_exec_run_tac(const struct TacExecTest* test,
     tac_exec_error(test->name, "labels", "label resolution failed");
     goto cleanup;
   }
-  if (!typecheck_program(prog)) {
+  // Not a kernel, and for the interpreter: it has none of the state the
+  // privileged builtins act on.
+  if (!typecheck_program(prog, false, true)) {
     tac_exec_error(test->name, "types", "typechecking failed");
     goto cleanup;
   }

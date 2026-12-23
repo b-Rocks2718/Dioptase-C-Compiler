@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_register_not_constant.c:2:30: the first argument of __builtin_crmv_read names a control register, which the instruction encodes, so it must be an integer constant expression, but it is not one
