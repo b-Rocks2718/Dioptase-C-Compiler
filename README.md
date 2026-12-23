@@ -164,6 +164,13 @@ objects out of `.data` brings what is left there closer to the code.
 With `-kernel` nothing goes to `.bss`: the kernel image has a fixed address
 and size for each section.
 
+### Labels of C names
+
+A function or a global object has its C name as its label. If the assembler
+would read that name as a register (`ra`, `bp`, `sp`, or an `r` followed by
+digits only), the label gets a dot at the end: `int r1;` is at `r1.`, and an
+assembly file that uses it must write it that way too.
+
 ### Address reach limits
 
 Generated code reaches globals, functions, and branch targets with

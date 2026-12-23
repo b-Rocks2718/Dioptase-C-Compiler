@@ -36,11 +36,41 @@ static void write_reg(FILE* out, enum Reg reg) {
   }
 }
 
+// Whether the assembler takes this name for a register where it accepts both a
+// register and a label, as in `jmp ra` and `lw r1, [r5]`. A name of an r and
+// digits counts even beyond r31, because the assembler adds the digits up in an
+// int before it looks at the range.
+static bool reads_as_register(const struct Slice* name) {
+  if (compare_slice_to_pointer(name, "ra") || compare_slice_to_pointer(name, "bp") ||
+      compare_slice_to_pointer(name, "sp")) {
+    return true;
+  }
+  if (name->len < 2 || name->start[0] != 'r') {
+    return false;
+  }
+  for (size_t i = 1; i < name->len; i++) {
+    if (name->start[i] < '0' || name->start[i] > '9') {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Write the label of a function, object or place in the code. In C a function or
+// an object may be called ra or r1; its label gets a dot at the end, which makes
+// it a label to the assembler everywhere and which no C name can have.
+static void write_label(FILE* out, const struct Slice* label) {
+  write_slice(out, label);
+  if (label != NULL && reads_as_register(label)) {
+    fputc('.', out);
+  }
+}
+
 // Write `label`, `label + imm`, or `label - imm` when label is non-NULL (the
 // offset is omitted when zero), otherwise imm as a decimal literal.
 static void write_label_or_imm(FILE* out, const struct Slice* label, int imm) {
   if (label != NULL) {
-    write_slice(out, label);
+    write_label(out, label);
     if (imm != 0) {
       if (imm > 0) {
         fprintf(out, " + %d", imm);
@@ -292,7 +322,7 @@ static bool write_table_instr(FILE* out, const struct MachineInstr* instr) {
         write_mem_operand(out, in->mem.rb, in->mem.imm);
       } else if (in->mem.rb == R0 && in->mem.imm == 0) {
         fputc('[', out);
-        write_slice(out, in->mem.label);
+        write_label(out, in->mem.label);
         fputc(']', out);
       } else {
         write_mem_operand_label(out, in->mem.rb, in->mem.label, in->mem.imm);
@@ -304,7 +334,7 @@ static bool write_table_instr(FILE* out, const struct MachineInstr* instr) {
       break;
     case FMT_LABEL:
       fputc(' ', out);
-      write_slice(out, in->target.label);
+      write_label(out, in->target.label);
       break;
     case FMT_IMM:
       fprintf(out, " %d", in->target.imm);
@@ -322,7 +352,7 @@ static bool write_machine_instr(FILE* out, const struct MachineInstr* instr) {
   }
   switch (instr->type) {
     case MACHINE_LABEL:
-      write_slice(out, instr->instr.label.name);
+      write_label(out, instr->instr.label.name);
       fputs(":\n", out);
       return true;
     case MACHINE_DEBUG_LOC: {
@@ -364,7 +394,7 @@ static bool write_machine_instr(FILE* out, const struct MachineInstr* instr) {
     case MACHINE_SECTION:
       write_tab(out);
       fputs("\n\t.", out);
-      write_slice(out, instr->instr.target.label);
+      write_label(out, instr->instr.target.label);
       fputc('\n', out);
       return true;
     default:
