@@ -676,7 +676,13 @@ int main(int argc, const char *const *const argv) {
     }
 
     if (cl.last_stage == STAGE_OUTPUT) {
-      struct MachineProg* machine_prog = prog_to_machine(asm_prog);
+      // A user program is one contiguous .text section, so a call is never
+      // farther from its target than the program's code is long, and the
+      // two-instruction form reaches 8 MiB (README, "Address reach limits").
+      // A kernel image can place code where it wants (.origin,
+      // Dioptase-Assembler/docs/syntax.md) and keeps `call`, which works at
+      // any distance.
+      struct MachineProg* machine_prog = prog_to_machine(asm_prog, !cl.kernel_mode);
       if (machine_prog == NULL) {
         fprintf(stderr, "ASM generation failed: codegen returned NULL\n");
         return finish(&c, BCC_EXIT_INTERNAL);

@@ -191,15 +191,19 @@ written as `label + imm` or `label - imm`, and the assembler resolves them.
   `.bss` at `BSS_LOAD_ADDR` (0xE8000). Code near the start of `.text` can
   therefore access only about the first 160 KiB of `.bss` (up to 0x110000),
   though it can take addresses up to about 0x210000.
-- **Branches and direct tail calls: within ±8 MiB.** Control flow inside a
-  function (`if`, loops, `switch`, `goto`, `&&`/`||`) uses a single
-  `b<cond> label` or `jmp label`. A tail call to a named function is also
-  emitted as `jmp label`. These are immediate branches with a 22-bit
-  instruction-count offset (docs/ISA.md, "Immediate Branches"). A single
-  function larger than about 8 MiB of code therefore fails to assemble, as
-  does a tail call whose target is that far away. Ordinary calls (`call`,
-  which expands to `movu`/`movl`/`br`) use full 32-bit offsets and have no
-  limit.
+- **Branches, direct tail calls, and a user program's calls: within ±8 MiB.**
+  Control flow inside a function (`if`, loops, `switch`, `goto`, `&&`/`||`)
+  uses a single `b<cond> label` or `jmp label`. A tail call to a named
+  function is also emitted as `jmp label`. These are immediate branches with
+  a 22-bit instruction-count offset (docs/ISA.md, "Immediate Branches"). A
+  single function larger than about 8 MiB of code therefore fails to
+  assemble, as does a tail call whose target is that far away.
+- **Calls to a named function.** In a user program a call is two
+  instructions: `adpc ra, 4` sets `ra` to the address behind the next
+  instruction (docs/ISA.md, "adpc"), and that instruction is `jmp label`,
+  with the reach above. With `-kernel` a call is the assembler's `call`,
+  which expands to the three instructions `movu`/`movl`/`br`, uses a full
+  32-bit offset and has no limit.
 
 ## Tests
 

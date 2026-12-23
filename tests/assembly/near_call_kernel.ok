@@ -1,0 +1,20 @@
+	
+	.data
+	
+	.text
+
+	.global caller
+caller:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	# Function Body
+	call callee
+	call callee
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret

@@ -29,6 +29,8 @@ struct Emitter {
   const struct AsmFunc* func;
   // ASM instruction being lowered, or NULL outside instruction lowering.
   const struct AsmInstr* cur;
+  // Whether a call by name takes the two-instruction form (lower_call).
+  bool near_calls;
 };
 
 // Addressing form of a load or store: [base, imm], or a PC-relative data label.
@@ -49,6 +51,9 @@ static const unsigned kAbsMemMaxScaleShift = 3; // the zz field: imm scaled by 2
 static const unsigned kPcRelMemImmBits = 16;   // sw/lw/... with a base, "PC-Relative Addressing"
 static const unsigned kBranchImmBits = 22;     // "Immediate Branches", counted in instructions
 static const int kBranchImmScale = 4;          // the assembler takes byte offsets: imm = 4 * i
+
+// Every instruction is one 32-bit word (docs/ISA.md).
+static const int kInstrBytes = 4;
 
 // Largest amount the 5-bit shift immediate can hold (docs/ISA.md, "Shifts").
 static const int kShiftImmMax = 31;
@@ -1149,6 +1154,28 @@ static void lower_trunc(struct Emitter* e, struct AsmInstr* cur) {
   lower_via_scratch(e, cur);
 }
 
+// Call the function at a label, leaving the return address in ra.
+//
+// The assembler's `call` is three instructions and reaches any address
+// (Dioptase-Assembler/docs/syntax.md, `call`). A near call is two:
+//   adpc ra, 4    ra = the address of this instruction + 4 + 4, which is the
+//                 instruction after the jump (docs/ISA.md, "adpc")
+//   jmp target    an immediate branch (docs/ISA.md, "Immediate Branches")
+// The jump reaches +-8 MiB, like every other jump and tail call emitted here,
+// and the assembler rejects a target that is farther away. No register holds
+// the target, so nothing depends on what a register branch does when its link
+// and target registers are the same, which docs/ISA.md does not say.
+static void lower_call(struct Emitter* e, struct Slice* target) {
+  if (!e->near_calls) {
+    emit_target(e, MACHINE_CALL, target, 0);
+    return;
+  }
+  struct MachineInstr* link = emit(e, MACHINE_ADPC);
+  link->instr.movi.ra = RA;
+  link->instr.movi.imm = kInstrBytes;
+  emit_target(e, MACHINE_JMP, target, 0);
+}
+
 // Lower one ASM instruction to machine instructions.
 static void lower_instr(struct Emitter* e, struct AsmInstr* cur) {
   e->cur = cur;
@@ -1170,7 +1197,7 @@ static void lower_instr(struct Emitter* e, struct AsmInstr* cur) {
       lower_cond_jump(e, &cur->instr.asm_cond_jump);
       break;
     case ASM_CALL:
-      emit_target(e, MACHINE_CALL, cur->instr.asm_call.label, 0);
+      lower_call(e, cur->instr.asm_call.label);
       break;
     case ASM_TAIL_CALL:
       emit_function_epilogue(e);
@@ -1348,8 +1375,9 @@ static void lower_top_level(struct Emitter* e, const struct AsmTopLevel* top) {
   codegen_errorf(e, "unknown ASM top-level type %d", (int)top->type);
 }
 
-struct MachineProg* prog_to_machine(struct AsmProg* asm_prog) {
+struct MachineProg* prog_to_machine(struct AsmProg* asm_prog, bool near_calls) {
   struct Emitter e = {0};
+  e.near_calls = near_calls;
   for (struct AsmTopLevel* top = asm_prog->head; top != NULL; top = top->next) {
     lower_top_level(&e, top);
   }
