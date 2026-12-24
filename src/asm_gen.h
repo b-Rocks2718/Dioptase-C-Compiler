@@ -201,13 +201,17 @@ struct AsmBinary {
   struct Operand* src2;
 };
 
-// Store the two operands compared by a compare instruction.
+// Set the flags for src1 - src2, for the conditional jump that follows. A
+// constant is cheapest as src1: the machine compares a register with an
+// immediate only as `cmp rA, imm`, which computes imm - rA.
 struct AsmCmp {
   struct Operand* src1;
   struct Operand* src2;
 };
 
-// Store the value pushed onto the stack.
+// Push src as one 4-byte stack slot. A char or short is pushed as a whole
+// word too, never with a 1- or 2-byte push, so SP stays word-aligned and the
+// slot holds the value read as an int.
 struct AsmPush {
   struct Operand* src;
 };
@@ -267,17 +271,25 @@ struct AsmGetAddress {
 
 // Load from src (a pointer) plus a constant byte offset into dst. Aggregate
 // copies through a pointer emit one Load per chunk with that chunk's offset.
+// `type` is the width of the load. It is recorded here rather than read from
+// dst, because register allocation may give dst the name of a wider pseudo it
+// was coalesced with (see "Narrow values" below).
 struct AsmLoad {
   struct Operand* dst;
   struct Operand* src;
   int offset;
+  struct AsmType* type;
 };
 
 // Store src to dst (a pointer) plus a constant byte offset, as for AsmLoad.
+// `type` is the width of the store: that of the object stored to, which can be
+// wider than src (an unsigned char stored into an int is read zero-extended
+// and stored as a word).
 struct AsmStore {
   struct Operand* dst;
   struct Operand* src;
   int offset;
+  struct AsmType* type;
 };
 
 // Store the source location associated with a debug boundary.
@@ -285,7 +297,36 @@ struct AsmBoundary {
   const char* loc;
 };
 
-// Describe narrowing conversion from src to target size.
+// Narrow values. A char or short pseudo (BYTE or DOUBLE) holds raw bits that
+// every instruction reads zero-extended: TAC widens an unsigned char or short
+// by simply using it where an int is expected, and sign extension is always an
+// explicit Extend. A narrow stack slot gives that for free, since the store
+// keeps only the slot's bytes and lb/ld clear the rest of the register. (The
+// emulators and the Verilog zero-extend; docs/ISA.md does not say what lb and
+// ld do to the upper bits.) A register does not, so wherever a narrow pseudo
+// lives the same rule must hold:
+//
+//   the bits above the pseudo's width are zero.
+//
+// A Load, a Trunc to the pseudo's width, and a Mov from a slot or pseudo that
+// is no wider keep the rule by themselves. Every other instruction that writes
+// a narrow pseudo is followed by `Trunc p, p` (asm_narrow_fixup in asm_gen.c):
+// arithmetic, a sign extension from char into short, a constant with higher
+// bits set. A value arriving in an argument or return register is taken with
+// a Trunc instead of a Mov, because docs/abi.md does not say what the bits
+// above a char or short argument or result hold.
+//
+// Because the rule holds everywhere, a Mov from a narrow pseudo into a wider
+// one is an ordinary register copy, and register allocation may coalesce the
+// two. The set then goes by the wider pseudo's name (coalesce in regalloc.c):
+// should it be left without a register, its slot is wide enough for every
+// value in it, and each operand of the set is read and written at the slot's
+// width. A Load is the one instruction whose width must not follow its
+// destination then, which is why it carries its own.
+
+// Keep the low `size` bytes (1 or 2) of src and clear the rest: tncb or tncd.
+// When dst is a stack slot of exactly `size` bytes the narrow store does this
+// by itself (see lower_trunc in codegen.c).
 struct AsmTrunc {
   struct Operand* dst;
   struct Operand* src;
@@ -495,9 +536,11 @@ struct OperandList {
 extern const enum Reg kScratchRegA;
 extern const enum Reg kScratchRegB;
 
-// Lower TAC into ASM, optionally emitting section directives.
+// Lower TAC into ASM, optionally emitting section directives. With
+// zeros_in_bss, large static objects that hold only zeros are placed in a
+// .bss section instead of .data; only a user program can take that.
 // Returns the ASM program or exits on internal error.
-struct AsmProg* prog_to_asm(struct TACProg* tac_prog, bool emit_sections);
+struct AsmProg* prog_to_asm(struct TACProg* tac_prog, bool emit_sections, bool zeros_in_bss);
 
 struct AsmTopLevel* top_level_to_asm(struct TopLevel* tac_top);
 

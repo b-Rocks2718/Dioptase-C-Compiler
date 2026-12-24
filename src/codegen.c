@@ -29,6 +29,8 @@ struct Emitter {
   const struct AsmFunc* func;
   // ASM instruction being lowered, or NULL outside instruction lowering.
   const struct AsmInstr* cur;
+  // Whether a call by name takes the two-instruction form (lower_call).
+  bool near_calls;
 };
 
 // Addressing form of a load or store: [base, imm], or a PC-relative data label.
@@ -49,6 +51,9 @@ static const unsigned kAbsMemMaxScaleShift = 3; // the zz field: imm scaled by 2
 static const unsigned kPcRelMemImmBits = 16;   // sw/lw/... with a base, "PC-Relative Addressing"
 static const unsigned kBranchImmBits = 22;     // "Immediate Branches", counted in instructions
 static const int kBranchImmScale = 4;          // the assembler takes byte offsets: imm = 4 * i
+
+// Every instruction is one 32-bit word (docs/ISA.md).
+static const int kInstrBytes = 4;
 
 // Largest amount the 5-bit shift immediate can hold (docs/ISA.md, "Shifts").
 static const int kShiftImmMax = 31;
@@ -107,7 +112,7 @@ static bool is_encodable_imm(enum MachineInstrType type, int imm) {
     case MACHINE_SUB:
     case MACHINE_SUBB:
     // `cmp rA, imm` is a sub with the arithmetic immediate.
-    case MACHINE_CMP:
+    case MACHINE_CMPI:
     // `mul` is the only multiply/divide op with an immediate form.
     case MACHINE_MUL:
       return fits_signed_bits(imm, kAluArithImmBits);
@@ -373,22 +378,6 @@ static enum MachineInstrType store_op(const struct Emitter* e,
                      (int)type->type);
   }
   return MACHINE_SWA;
-}
-
-// Select the push macro for a value of the given width.
-static enum MachineInstrType push_op(const struct Emitter* e, const struct AsmType* type) {
-  switch (type->type) {
-    case BYTE:
-      return MACHINE_PUSHB;
-    case DOUBLE:
-      return MACHINE_PUSHD;
-    case WORD:
-      return MACHINE_PUSH;
-    default:
-      codegen_errorf(e, "unsupported asm type %d for push; expected BYTE, DOUBLE, or WORD",
-                     (int)type->type);
-  }
-  return MACHINE_PUSH;
 }
 
 // Select the short conditional branch that tests flags set by a preceding cmp.
@@ -729,6 +718,26 @@ static void lower_get_address(struct Emitter* e, const struct AsmGetAddress* ga)
   }
 }
 
+// Emit the compare that sets the flags for a - b. A constant a that fits the
+// arithmetic immediate needs no register: `cmp rB, imm` computes imm - rB
+// (docs/ISA.md, "Arithmetic"; Dioptase-Assembler/docs/syntax.md, `cmp rA, i`),
+// which is why instruction selection puts a constant on the left (TACCOND_JUMP
+// in asm_gen.c). Any other operand that is not in a register is loaded into
+// scratch A, then B.
+static void emit_compare(struct Emitter* e, const struct Operand* a, const struct Operand* b) {
+  if (a->type == OPERAND_LIT && a->op.lit.value != 0 &&
+      is_encodable_imm(MACHINE_CMPI, a->op.lit.value)) {
+    enum Reg reg_b = load_operand(e, b, kScratchRegA, R0);
+    struct MachineInstr* instr = emit(e, MACHINE_CMPI);
+    instr->instr.movi.ra = reg_b;
+    instr->instr.movi.imm = a->op.lit.value;
+    return;
+  }
+  enum Reg reg_a = load_operand(e, a, kScratchRegA, R0);
+  enum Reg reg_b = load_operand(e, b, kScratchRegB, reg_a);
+  emit_reg2(e, MACHINE_CMP, reg_a, reg_b);
+}
+
 // Lower a conditional jump to a single immediate branch. Jump targets are
 // labels in the same function, and the 22-bit instruction-count offset reaches
 // +-8 MiB (docs/ISA.md, "Immediate Branches"); a function too large for that
@@ -751,9 +760,7 @@ static void lower_cmov(struct Emitter* e, const struct AsmCmov* cmov) {
     codegen_errorf(e, "Cmov is missing an operand or its skip label; "
                    "if-conversion must set cmp1, cmp2, dst, src, and skip_label");
   }
-  enum Reg cmp_a = load_operand(e, cmov->cmp1, kScratchRegA, R0);
-  enum Reg cmp_b = load_operand(e, cmov->cmp2, kScratchRegB, cmp_a);
-  emit_reg2(e, MACHINE_CMP, cmp_a, cmp_b);
+  emit_compare(e, cmov->cmp1, cmov->cmp2);
 
   bool src_in_reg = src->type == OPERAND_REG ||
                     (src->type == OPERAND_LIT && src->op.lit.value == 0);
@@ -946,9 +953,6 @@ static void emit_scratch_op(struct Emitter* e, const struct AsmInstr* cur,
         emit_reg2(e, MACHINE_MOV, dst_reg, src_reg_a);
       }
       return;
-    case ASM_CMP:
-      emit_reg2(e, MACHINE_CMP, src_reg_a, src_reg_b);
-      return;
     case ASM_UNARY:
       switch (cur->instr.asm_unary.op) {
         case COMPLEMENT:
@@ -971,7 +975,8 @@ static void emit_scratch_op(struct Emitter* e, const struct AsmInstr* cur,
       emit_binary_reg_op(e, cur->instr.asm_binary.alu_op, dst_reg, src_reg_a, src_reg_b);
       return;
     case ASM_PUSH:
-      emit_reg1(e, push_op(e, cur->instr.asm_push.src->asm_type), src_reg_a);
+      // Always a whole word: a Push fills one stack slot (see AsmPush).
+      emit_reg1(e, MACHINE_PUSH, src_reg_a);
       return;
     case ASM_INDIRECT_CALL:
       emit_reg2(e, MACHINE_BRA, RA, src_reg_a);
@@ -1009,31 +1014,25 @@ static void emit_scratch_op(struct Emitter* e, const struct AsmInstr* cur,
       return;
     case ASM_LOAD:
     case ASM_VOLATILE_LOAD: {
-      const struct Operand* load_dst = cur->type == ASM_VOLATILE_LOAD
-          ? cur->instr.asm_volatile_load.dst
-          : cur->instr.asm_load.dst;
-      int offset = cur->type == ASM_VOLATILE_LOAD
-          ? cur->instr.asm_volatile_load.offset
-          : cur->instr.asm_load.offset;
+      const struct AsmLoad* load = cur->type == ASM_VOLATILE_LOAD
+          ? &cur->instr.asm_volatile_load
+          : &cur->instr.asm_load;
       // Load through the pointer in src_reg_a into dst_reg. The pointer must
       // survive until the address is formed, so it is the register to keep
       // (when it is an allocated register, keeping it is a no-op).
-      emit_load_base(e, load_op(e, load_dst->asm_type, MEM_BASE_OFFSET), dst_reg, src_reg_a,
-                     offset, src_reg_a);
+      emit_load_base(e, load_op(e, load->type, MEM_BASE_OFFSET), dst_reg, src_reg_a,
+                     load->offset, src_reg_a);
       return;
     }
     case ASM_STORE:
     case ASM_VOLATILE_STORE: {
       // The slot order puts the value first (src_reg_a) and the pointer second (src_reg_b).
-      const struct Operand* store_src = cur->type == ASM_VOLATILE_STORE
-          ? cur->instr.asm_volatile_store.src
-          : cur->instr.asm_store.src;
-      int offset = cur->type == ASM_VOLATILE_STORE
-          ? cur->instr.asm_volatile_store.offset
-          : cur->instr.asm_store.offset;
+      const struct AsmStore* store = cur->type == ASM_VOLATILE_STORE
+          ? &cur->instr.asm_volatile_store
+          : &cur->instr.asm_store;
       // lower_store sends only offsets the immediate field holds here, so
       // the store never needs an address temporary.
-      emit_mem_base(e, store_op(e, store_src->asm_type, MEM_BASE_OFFSET), src_reg_a, src_reg_b, offset);
+      emit_mem_base(e, store_op(e, store->type, MEM_BASE_OFFSET), src_reg_a, src_reg_b, store->offset);
       return;
     }
     default:
@@ -1104,7 +1103,7 @@ static void lower_store(struct Emitter* e, struct AsmInstr* cur) {
   const struct AsmStore* store = cur->type == ASM_VOLATILE_STORE
       ? &cur->instr.asm_volatile_store
       : &cur->instr.asm_store;
-  enum MachineInstrType type = store_op(e, store->src->asm_type, MEM_BASE_OFFSET);
+  enum MachineInstrType type = store_op(e, store->type, MEM_BASE_OFFSET);
   if (is_encodable_imm(type, store->offset)) {
     lower_via_scratch(e, cur);
     return;
@@ -1116,6 +1115,65 @@ static void lower_store(struct Emitter* e, struct AsmInstr* cur) {
   emit_alu_rrr(e, MACHINE_ADD, kScratchRegA, ptr_reg, kScratchRegB);
   enum Reg value_reg = load_operand(e, store->src, kScratchRegB, kScratchRegA);
   emit_mem_base(e, type, value_reg, kScratchRegA, 0);
+}
+
+// Return whether a and b are the same frame slot or the same static location.
+static bool same_memory(const struct Operand* a, const struct Operand* b) {
+  if (a->type == OPERAND_MEMORY && b->type == OPERAND_MEMORY) {
+    return a->op.memory.base == b->op.memory.base && a->op.memory.offset == b->op.memory.offset;
+  }
+  if (a->type == OPERAND_DATA && b->type == OPERAND_DATA) {
+    return a->op.data.offset == b->op.data.offset &&
+           compare_slice_to_slice(a->op.data.label, b->op.data.label);
+  }
+  return false;
+}
+
+// Lower a truncation to `size` bytes. Into a register it is one tncb or tncd.
+// A destination in memory that is exactly `size` bytes wide needs neither:
+// the narrow store keeps only those bytes, and lb/ld read them back
+// zero-extended. So a register source is stored as it is, and truncating
+// such a slot onto itself emits nothing. That second case is the fixup
+// instruction selection appends after writing a char or short pseudo
+// (asm_gen.h, "Narrow values") when the pseudo has no register. Every other
+// shape goes through the scratch template.
+static void lower_trunc(struct Emitter* e, struct AsmInstr* cur) {
+  const struct AsmTrunc* trunc = &cur->instr.asm_trunc;
+  const struct Operand* dst = trunc->dst;
+  const struct Operand* src = trunc->src;
+  bool dst_in_memory = dst->type == OPERAND_MEMORY || dst->type == OPERAND_DATA;
+  if (dst_in_memory && asm_type_size(dst->asm_type) == trunc->size) {
+    if (same_memory(dst, src)) {
+      return;
+    }
+    if (src->type == OPERAND_REG) {
+      store_operand(e, dst, src->op.reg.reg);
+      return;
+    }
+  }
+  lower_via_scratch(e, cur);
+}
+
+// Call the function at a label, leaving the return address in ra.
+//
+// The assembler's `call` is three instructions and reaches any address
+// (Dioptase-Assembler/docs/syntax.md, `call`). A near call is two:
+//   adpc ra, 4    ra = the address of this instruction + 4 + 4, which is the
+//                 instruction after the jump (docs/ISA.md, "adpc")
+//   jmp target    an immediate branch (docs/ISA.md, "Immediate Branches")
+// The jump reaches +-8 MiB, like every other jump and tail call emitted here,
+// and the assembler rejects a target that is farther away. No register holds
+// the target, so nothing depends on what a register branch does when its link
+// and target registers are the same, which docs/ISA.md does not say.
+static void lower_call(struct Emitter* e, struct Slice* target) {
+  if (!e->near_calls) {
+    emit_target(e, MACHINE_CALL, target, 0);
+    return;
+  }
+  struct MachineInstr* link = emit(e, MACHINE_ADPC);
+  link->instr.movi.ra = RA;
+  link->instr.movi.imm = kInstrBytes;
+  emit_target(e, MACHINE_JMP, target, 0);
 }
 
 // Lower one ASM instruction to machine instructions.
@@ -1139,7 +1197,7 @@ static void lower_instr(struct Emitter* e, struct AsmInstr* cur) {
       lower_cond_jump(e, &cur->instr.asm_cond_jump);
       break;
     case ASM_CALL:
-      emit_target(e, MACHINE_CALL, cur->instr.asm_call.label, 0);
+      lower_call(e, cur->instr.asm_call.label);
       break;
     case ASM_TAIL_CALL:
       emit_function_epilogue(e);
@@ -1161,17 +1219,21 @@ static void lower_instr(struct Emitter* e, struct AsmInstr* cur) {
     case ASM_CMOV:
       lower_cmov(e, &cur->instr.asm_cmov);
       break;
+    case ASM_CMP:
+      emit_compare(e, cur->instr.asm_cmp.src1, cur->instr.asm_cmp.src2);
+      break;
+    case ASM_TRUNC:
+      lower_trunc(e, cur);
+      break;
     case ASM_VOLATILE_READ:
     case ASM_VOLATILE_WRITE:
     case ASM_VOLATILE_LOAD:
     case ASM_UNARY:
     case ASM_BINARY:
-    case ASM_CMP:
     case ASM_PUSH:
     case ASM_INDIRECT_CALL:
     case ASM_TAIL_CALL_INDIRECT:
     case ASM_LOAD:
-    case ASM_TRUNC:
     case ASM_EXTEND:
       lower_via_scratch(e, cur);
       break;
@@ -1313,8 +1375,9 @@ static void lower_top_level(struct Emitter* e, const struct AsmTopLevel* top) {
   codegen_errorf(e, "unknown ASM top-level type %d", (int)top->type);
 }
 
-struct MachineProg* prog_to_machine(struct AsmProg* asm_prog) {
+struct MachineProg* prog_to_machine(struct AsmProg* asm_prog, bool near_calls) {
   struct Emitter e = {0};
+  e.near_calls = near_calls;
   for (struct AsmTopLevel* top = asm_prog->head; top != NULL; top = top->next) {
     lower_top_level(&e, top);
   }

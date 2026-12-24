@@ -1,0 +1,553 @@
+Key: stop.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: stop.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: five_instructions
+  Type: func(ret_type=int, param_types=[int*, int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: n.0
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: low.9
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: either
+  Type: func(ret_type=int, param_types=[int, int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: counted
+  Type: func(ret_type=int, param_types=[int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: either.tmp.12
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: i.11
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: a.3
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: a.6
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: counted.tmp.0
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: five_instructions.tmp.6
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: five_instructions.tmp.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: five_instructions.tmp.8
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: five_instructions.tmp.9
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: four_instructions.tmp.1
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: four_instructions.tmp.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: four_instructions.tmp.3
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: four_instructions.tmp.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: four_instructions.tmp.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: five_instructions.tmp.10
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: five_instructions.tmp.11
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: four_instructions
+  Type: func(ret_type=int, param_types=[int*, int, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: high.10
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: total.1
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: i.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: i.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: i.8
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+TACProg
+    Func counted global
+        Params: n.0
+        Body:
+            Copy Var(total.1), Const(0)
+            Copy Var(i.2), Const(0)
+            Label counted.for.12.start
+            CondJump CondGE Var(i.2), Var(n.0), counted.for.12.break
+            Label counted.rotated.1
+            Binary AddOp Var(total.1), Var(total.1), Var(i.2)
+            Label counted.for.12.continue
+            Copy Var(counted.tmp.0), Var(i.2)
+            Binary AddOp Var(i.2), Var(i.2), Const(1)
+            CondJump CondL Var(i.2), Var(n.0), counted.rotated.1
+            Label counted.for.12.break
+            Return Var(total.1)
+            Return Const(0)
+    Func four_instructions global
+        Params: a.3, stop.4
+        Body:
+            Copy Var(i.5), Const(0)
+            Label four_instructions.while.13.continue
+            Binary AslOp Var(four_instructions.tmp.2), Var(i.5), Const(2)
+            Binary AddOp Var(four_instructions.tmp.3), Var(a.3), Var(four_instructions.tmp.2)
+            Load Var(four_instructions.tmp.4), [Var(four_instructions.tmp.3)]
+            Binary SmulOp Var(four_instructions.tmp.5), Var(four_instructions.tmp.4), Const(3)
+            CondJump CondE Var(four_instructions.tmp.5), Var(stop.4), four_instructions.while.13.break
+            Label four_instructions.rotated.2
+            Copy Var(four_instructions.tmp.1), Var(i.5)
+            Binary AddOp Var(i.5), Var(i.5), Const(1)
+            Binary AslOp Var(four_instructions.tmp.2), Var(i.5), Const(2)
+            Binary AddOp Var(four_instructions.tmp.3), Var(a.3), Var(four_instructions.tmp.2)
+            Load Var(four_instructions.tmp.4), [Var(four_instructions.tmp.3)]
+            Binary SmulOp Var(four_instructions.tmp.5), Var(four_instructions.tmp.4), Const(3)
+            CondJump CondNE Var(four_instructions.tmp.5), Var(stop.4), four_instructions.rotated.2
+            Label four_instructions.while.13.break
+            Return Var(i.5)
+            Return Const(0)
+    Func five_instructions global
+        Params: a.6, stop.7
+        Body:
+            Copy Var(i.8), Const(0)
+            Label five_instructions.while.14.continue
+            Binary AslOp Var(five_instructions.tmp.7), Var(i.8), Const(2)
+            Binary AddOp Var(five_instructions.tmp.8), Var(a.6), Var(five_instructions.tmp.7)
+            Load Var(five_instructions.tmp.9), [Var(five_instructions.tmp.8)]
+            Binary SmulOp Var(five_instructions.tmp.10), Var(five_instructions.tmp.9), Const(3)
+            Binary AddOp Var(five_instructions.tmp.11), Var(five_instructions.tmp.10), Var(i.8)
+            CondJump CondE Var(five_instructions.tmp.11), Var(stop.7), five_instructions.while.14.break
+            Copy Var(five_instructions.tmp.6), Var(i.8)
+            Binary AddOp Var(i.8), Var(i.8), Const(1)
+            Jump five_instructions.while.14.continue
+            Label five_instructions.while.14.break
+            Return Var(i.8)
+            Return Const(0)
+    Func either global
+        Params: low.9, high.10
+        Body:
+            Copy Var(i.11), Const(0)
+            Label either.while.15.continue
+            CondJump CondL Var(i.11), Var(low.9), either.short_circuit.0
+            CondJump CondGE Var(i.11), Var(high.10), either.while.15.break
+            Label either.short_circuit.0
+            Copy Var(either.tmp.12), Var(i.11)
+            Binary AddOp Var(i.11), Var(i.11), Const(1)
+            Jump either.while.15.continue
+            Label either.while.15.break
+            Return Var(i.11)
+            Return Const(0)
+Function counted
+CFG (8 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(total.1), Const(0)
+    Copy Var(i.2), Const(0)
+    edges:
+      +-- fallthrough --> [B2]
+
+[B2]
+    Label counted.for.12.start
+    CondJump CondGE Var(i.2), Var(n.0), counted.for.12.break
+    edges:
+      |-- fallthrough --> [B3]
+      +-- branch --> [B5]
+
+[B3]
+    Label counted.rotated.1
+    Binary AddOp Var(total.1), Var(total.1), Var(i.2)
+    edges:
+      +-- fallthrough --> [B4]
+
+[B4]
+    Label counted.for.12.continue
+    Copy Var(counted.tmp.0), Var(i.2)
+    Binary AddOp Var(i.2), Var(i.2), Const(1)
+    CondJump CondL Var(i.2), Var(n.0), counted.rotated.1
+    edges:
+      |-- fallthrough --> [B5]
+      +-- branch --> [B3]
+
+[B5]
+    Label counted.for.12.break
+    Return Var(total.1)
+    edges:
+      +-- return --> [EXIT]
+
+[B6]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+           [ENTRY]
+       +------+
+       v
+     [B1]         [B6]
+       +------+     |
+              |     +---------+
+              v               |
+            [B2]              |
+              |               |
+              +------------+  |
+              v            |  |
+            [B3]           |  |
+              ^            |  |
++-------------+            |  |
+|             v            |  |
+|           [B4]           |  |
+|             +------------+  |
+|             |               |
++-------------+               |
+              v               |
+            [B5]              |
+              |               |
+              +---------------+
+              v
+           [EXIT]
+
+Function four_instructions
+CFG (7 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(i.5), Const(0)
+    edges:
+      +-- fallthrough --> [B2]
+
+[B2]
+    Label four_instructions.while.13.continue
+    Binary AslOp Var(four_instructions.tmp.2), Var(i.5), Const(2)
+    Binary AddOp Var(four_instructions.tmp.3), Var(a.3), Var(four_instructions.tmp.2)
+    Load Var(four_instructions.tmp.4), [Var(four_instructions.tmp.3)]
+    Binary SmulOp Var(four_instructions.tmp.5), Var(four_instructions.tmp.4), Const(3)
+    CondJump CondE Var(four_instructions.tmp.5), Var(stop.4), four_instructions.while.13.break
+    edges:
+      |-- fallthrough --> [B3]
+      +-- branch --> [B4]
+
+[B3]
+    Label four_instructions.rotated.2
+    Copy Var(four_instructions.tmp.1), Var(i.5)
+    Binary AddOp Var(i.5), Var(i.5), Const(1)
+    Binary AslOp Var(four_instructions.tmp.2), Var(i.5), Const(2)
+    Binary AddOp Var(four_instructions.tmp.3), Var(a.3), Var(four_instructions.tmp.2)
+    Load Var(four_instructions.tmp.4), [Var(four_instructions.tmp.3)]
+    Binary SmulOp Var(four_instructions.tmp.5), Var(four_instructions.tmp.4), Const(3)
+    CondJump CondNE Var(four_instructions.tmp.5), Var(stop.4), four_instructions.rotated.2
+    edges:
+      |-- fallthrough --> [B4]
+      +-- branch --> [B3]
+
+[B4]
+    Label four_instructions.while.13.break
+    Return Var(i.5)
+    edges:
+      +-- return --> [EXIT]
+
+[B5]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B5]
+   +------+     |
+          |     +------------+
+          v                  |
+        [B2]                 |
+          |                  |
+          +---------------+  |
+          v               |  |
+        [B3]---+          |  |
+          ^----+          |  |
+          +---------------+  |
+          |                  |
+          v                  |
+        [B4]                 |
+          |                  |
+          +------------------+
+          v
+       [EXIT]
+
+Function five_instructions
+CFG (7 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(i.8), Const(0)
+    edges:
+      +-- fallthrough --> [B2]
+
+[B2]
+    Label five_instructions.while.14.continue
+    Binary AslOp Var(five_instructions.tmp.7), Var(i.8), Const(2)
+    Binary AddOp Var(five_instructions.tmp.8), Var(a.6), Var(five_instructions.tmp.7)
+    Load Var(five_instructions.tmp.9), [Var(five_instructions.tmp.8)]
+    Binary SmulOp Var(five_instructions.tmp.10), Var(five_instructions.tmp.9), Const(3)
+    Binary AddOp Var(five_instructions.tmp.11), Var(five_instructions.tmp.10), Var(i.8)
+    CondJump CondE Var(five_instructions.tmp.11), Var(stop.7), five_instructions.while.14.break
+    edges:
+      |-- fallthrough --> [B3]
+      +-- branch --> [B4]
+
+[B3]
+    Copy Var(five_instructions.tmp.6), Var(i.8)
+    Binary AddOp Var(i.8), Var(i.8), Const(1)
+    Jump five_instructions.while.14.continue
+    edges:
+      +-- jump --> [B2]
+
+[B4]
+    Label five_instructions.while.14.break
+    Return Var(i.8)
+    edges:
+      +-- return --> [EXIT]
+
+[B5]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+           [ENTRY]
+       +------+
+       v
+     [B1]         [B5]
+       +------+     |
+              |     +------+
+              v            |
+            [B2]           |
+       +------^            |
+       |      +-----+      |
++------|------+     |      |
+|      v            v      |
+|    [B3]         [B4]     |
++------+            |      |
+              +-----+      |
+              +------------+
+              v
+           [EXIT]
+
+Function either
+CFG (8 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(i.11), Const(0)
+    edges:
+      +-- fallthrough --> [B2]
+
+[B2]
+    Label either.while.15.continue
+    CondJump CondL Var(i.11), Var(low.9), either.short_circuit.0
+    edges:
+      |-- fallthrough --> [B3]
+      +-- branch --> [B4]
+
+[B3]
+    CondJump CondGE Var(i.11), Var(high.10), either.while.15.break
+    edges:
+      |-- fallthrough --> [B4]
+      +-- branch --> [B5]
+
+[B4]
+    Label either.short_circuit.0
+    Copy Var(either.tmp.12), Var(i.11)
+    Binary AddOp Var(i.11), Var(i.11), Const(1)
+    Jump either.while.15.continue
+    edges:
+      +-- jump --> [B2]
+
+[B5]
+    Label either.while.15.break
+    Return Var(i.11)
+    edges:
+      +-- return --> [EXIT]
+
+[B6]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+           [ENTRY]
+       +------+
+       v
+     [B1]         [B6]
+       +------+     |
+              |     +---------+
+              v               |
+            [B2]              |
+              ^               |
+              +------------+  |
++-------------+            |  |
+|             v            |  |
+|           [B3]           |  |
+|      +------|------------+  |
+|      +------+               |
+|      |      +-----+         |
+|      v            v         |
+|    [B4]         [B5]        |
++------+            |         |
+              +-----+         |
+              +---------------+
+              v
+           [EXIT]

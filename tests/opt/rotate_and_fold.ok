@@ -1,0 +1,119 @@
+Key: a.0
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: first_four
+  Type: func(ret_type=int, param_types=[int*, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: first_four.tmp.0
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: first_four.tmp.1
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: first_four.tmp.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: first_four.tmp.3
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: total.1
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: i.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+TACProg
+    Func first_four global
+        Params: a.0
+        Body:
+            Copy Var(total.1), Const(0)
+            Copy Var(i.2), Const(0)
+            Label first_four.rotated.0
+            Binary AslOp Var(first_four.tmp.0), Var(i.2), Const(2)
+            Binary AddOp Var(first_four.tmp.1), Var(a.0), Var(first_four.tmp.0)
+            Load Var(first_four.tmp.2), [Var(first_four.tmp.1)]
+            Binary AddOp Var(total.1), Var(total.1), Var(first_four.tmp.2)
+            Copy Var(first_four.tmp.3), Var(i.2)
+            Binary AddOp Var(i.2), Var(i.2), Const(1)
+            CondJump CondL Var(i.2), Const(4), first_four.rotated.0
+            Return Var(total.1)
+Function first_four
+CFG (5 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Copy Var(total.1), Const(0)
+    Copy Var(i.2), Const(0)
+    edges:
+      +-- fallthrough --> [B2]
+
+[B2]
+    Label first_four.rotated.0
+    Binary AslOp Var(first_four.tmp.0), Var(i.2), Const(2)
+    Binary AddOp Var(first_four.tmp.1), Var(a.0), Var(first_four.tmp.0)
+    Load Var(first_four.tmp.2), [Var(first_four.tmp.1)]
+    Binary AddOp Var(total.1), Var(total.1), Var(first_four.tmp.2)
+    Copy Var(first_four.tmp.3), Var(i.2)
+    Binary AddOp Var(i.2), Var(i.2), Const(1)
+    CondJump CondL Var(i.2), Const(4), first_four.rotated.0
+    edges:
+      |-- fallthrough --> [B3]
+      +-- branch --> [B2]
+
+[B3]
+    Return Var(total.1)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+[ENTRY]
+   |
+   v
+ [B1]
+   |
+   v
+ [B2]---+
+   ^----+
+   |
+   v
+ [B3]
+   |
+   v
+[EXIT]

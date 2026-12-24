@@ -1949,6 +1949,7 @@ static struct TACInstrList store_indirect_lvalue(struct ExprResult* location,
     store_instr->instr.tac_store.dst_ptr = location->val;
     store_instr->instr.tac_store.src = src;
     store_instr->instr.tac_store.offset = location->offset;
+    store_instr->instr.tac_store.dst_type = object_type;
     return tac_instr_list(store_instr);
   }
 
@@ -3194,7 +3195,8 @@ bool compare_instrs(struct TACInstr* instr1, struct TACInstr* instr2) {
     case TACSTORE:
     case TACVOLATILE_STORE:
       return (instr1->instr.tac_store.dst_ptr == instr2->instr.tac_store.dst_ptr &&
-              instr1->instr.tac_store.src == instr2->instr.tac_store.src);
+              instr1->instr.tac_store.src == instr2->instr.tac_store.src &&
+              instr1->instr.tac_store.dst_type == instr2->instr.tac_store.dst_type);
     case TACCOPY_TO_OFFSET:
     case TACVOLATILE_COPY_TO_OFFSET:
       return (instr1->instr.tac_copy_to_offset.dst == instr2->instr.tac_copy_to_offset.dst &&
@@ -3288,6 +3290,25 @@ enum TACCondition invert_tac_condition(enum TACCondition condition) {
     case CondBE: return CondA;
     default:
       tac_error_at(NULL, "invalid TAC condition %d while inverting branch", (int)condition);
+      return condition;
+  }
+}
+
+enum TACCondition mirror_tac_condition(enum TACCondition condition) {
+  switch (condition) {
+    case CondE: return CondE;
+    case CondNE: return CondNE;
+    case CondG: return CondL;
+    case CondGE: return CondLE;
+    case CondL: return CondG;
+    case CondLE: return CondGE;
+    case CondA: return CondB;
+    case CondAE: return CondBE;
+    case CondB: return CondA;
+    case CondBE: return CondAE;
+    default:
+      tac_error_at(NULL, "invalid TAC condition %d while exchanging compare operands",
+                   (int)condition);
       return condition;
   }
 }

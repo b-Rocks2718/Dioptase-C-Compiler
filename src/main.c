@@ -290,7 +290,9 @@ static const struct {
   {"-constant-fold", offsetof(struct OptimizationOptions, constant_fold)},
   {"-dead-code", offsetof(struct OptimizationOptions, dead_code_elim)},
   {"-copy-prop", offsetof(struct OptimizationOptions, copy_prop)},
+  {"-common-subexpr", offsetof(struct OptimizationOptions, common_subexpr_elim)},
   {"-dead-store", offsetof(struct OptimizationOptions, dead_store_elim)},
+  {"-loop-rotate", offsetof(struct OptimizationOptions, loop_rotate)},
   {"-tail-call", offsetof(struct OptimizationOptions, tail_call_opt)},
   {"-inline", offsetof(struct OptimizationOptions, inline_opt)},
   {"-reg-alloc", offsetof(struct OptimizationOptions, reg_alloc)},
@@ -645,7 +647,11 @@ int main(int argc, const char *const *const argv) {
   // runs on TAC.
   if (cl.last_stage == STAGE_OUTPUT || show[DIAG_ASM]) {
     // Always emit section directives so kernel/user outputs share layout markers.
-    struct AsmProg* asm_prog = prog_to_asm(tac_prog, true);
+    // Only a user program gets a .bss: the assembler puts it directly behind
+    // .data and the program loader zeroes it. A kernel image has a fixed place
+    // and size for each section (Dioptase-OS/Makefile), so its statics all
+    // stay in .data.
+    struct AsmProg* asm_prog = prog_to_asm(tac_prog, true, !cl.kernel_mode);
     if (asm_prog == NULL) {
       fprintf(stderr, "ASM generation failed: asm_gen returned NULL\n");
       return finish(&c, BCC_EXIT_INTERNAL);
@@ -670,7 +676,13 @@ int main(int argc, const char *const *const argv) {
     }
 
     if (cl.last_stage == STAGE_OUTPUT) {
-      struct MachineProg* machine_prog = prog_to_machine(asm_prog);
+      // A user program is one contiguous .text section, so a call is never
+      // farther from its target than the program's code is long, and the
+      // two-instruction form reaches 8 MiB (README, "Address reach limits").
+      // A kernel image can place code where it wants (.origin,
+      // Dioptase-Assembler/docs/syntax.md) and keeps `call`, which works at
+      // any distance.
+      struct MachineProg* machine_prog = prog_to_machine(asm_prog, !cl.kernel_mode);
       if (machine_prog == NULL) {
         fprintf(stderr, "ASM generation failed: codegen returned NULL\n");
         return finish(&c, BCC_EXIT_INTERNAL);

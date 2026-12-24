@@ -12,7 +12,9 @@ struct OptimizationOptions {
   bool constant_fold;
   bool dead_code_elim;
   bool copy_prop;
+  bool common_subexpr_elim;
   bool dead_store_elim;
+  bool loop_rotate;
   bool tail_call_opt;
 
   // across function calls
@@ -24,8 +26,9 @@ struct OptimizationOptions {
   bool if_convert;
 };
 
-// Apply enabled body optimizations to every function until reaching a fixed
-// point. This is a no-op when no implemented body pass is selected.
+// Rotate loops if that is enabled, then apply the enabled body optimizations
+// to every function until reaching a fixed point. This is a no-op when no
+// implemented pass is selected.
 void optimize(struct TACProg* prog, struct OptimizationOptions options);
 
 // Collect address-taken variables in body together with every translation-unit

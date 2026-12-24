@@ -20,6 +20,18 @@ static bool frame_address_taken = false;
 
 static struct Slice text_directive_slice = {"text", 4};
 static struct Slice data_directive_slice = {"data", 4};
+static struct Slice bss_directive_slice = {"bss", 3};
+
+// A static object that starts out as zeros goes to .bss from this size on
+// (belongs_in_bss). The price of .bss is distance: it lies behind all of
+// .data, and a static scalar, member, or constant-index element is read and
+// written with one pc-relative instruction that reaches 1 MiB (docs/ISA.md,
+// "PC-Relative Addressing (immediate)"). Scalars and small records are many
+// and are reached in no other way, so they stay in .data, which taking the
+// large objects out brings closer to the code. The large objects are few, hold
+// nearly all the zero bytes, and are mostly buffers and tables reached through
+// their address, for which adpc has 2 MiB (docs/ISA.md, "adpc").
+static const size_t kBssMinObjectBytes = 256;
 
 // Use caller-saved registers that are not argument registers for scratch work.
 const enum Reg kScratchRegA = R9;
@@ -302,6 +314,54 @@ static struct AsmInstr* asm_binary(enum ALUOp op, struct Operand* dst,
   return instr;
 }
 
+// `dst` = the low `size` bytes (1 or 2) of src, zero-extended.
+static struct AsmInstr* asm_trunc(struct Operand* dst, struct Operand* src, size_t size) {
+  struct AsmInstr* instr = new_asm_instr(ASM_TRUNC);
+  instr->instr.asm_trunc.dst = dst;
+  instr->instr.asm_trunc.src = src;
+  instr->instr.asm_trunc.size = size;
+  return instr;
+}
+
+// Whether a value of this type leaves the upper bits of a register unused:
+// a char or a short.
+static bool is_narrow_type(const struct AsmType* type) {
+  return type->type == BYTE || type->type == DOUBLE;
+}
+
+// Restore the narrow-value rule (asm_gen.h, "Narrow values") after an
+// instruction that may have left bits set above dst's width: `Trunc dst, dst`
+// when dst is a char or short pseudo, nothing otherwise.
+static struct AsmInstr* asm_narrow_fixup(struct Operand* dst) {
+  if (dst->type != OPERAND_PSEUDO || !is_narrow_type(dst->asm_type)) {
+    return NULL;
+  }
+  return asm_trunc(dst, dst, asm_type_size(dst->asm_type));
+}
+
+// Whether `Mov dst, src` into a char or short dst keeps the narrow-value rule
+// with no fixup: src is a constant with no bits above dst's width, or a value
+// that is no wider than dst and so already obeys the rule at that width.
+static bool mov_keeps_narrow(const struct Operand* dst, const struct Operand* src) {
+  size_t dst_size = asm_type_size(dst->asm_type);
+  if (src->type == OPERAND_LIT) {
+    return ((unsigned)src->op.lit.value >> (dst_size * 8)) == 0;
+  }
+  return asm_type_size(src->asm_type) <= dst_size;
+}
+
+// Take the value that arrived in an argument or return register into dst.
+// docs/abi.md does not say what the bits above a char or short hold there
+// (and a caller that passes a negative constant does leave them set), so a
+// narrow pseudo takes only its own bits.
+static struct AsmInstr* asm_mov_from_abi_reg(struct Operand* dst, enum Reg reg) {
+  struct Operand* src = reg_operand(reg, dst->asm_type);
+  if (dst->type == OPERAND_PSEUDO && is_narrow_type(dst->asm_type)) {
+    return asm_trunc(dst, src, asm_type_size(dst->asm_type));
+  }
+  return asm_mov(dst, src);
+}
+
 // `SP = SP <op> bytes`, used to allocate (ALU_SUB) or release (ALU_ADD) stack.
 static struct AsmInstr* asm_adjust_sp(enum ALUOp op, int bytes) {
   return asm_binary(op, reg_operand(SP, &kWordType), reg_operand(SP, &kWordType),
@@ -368,13 +428,14 @@ static int naf_terms(unsigned c, int shifts[MAX_MUL_TERMS], int signs[MAX_MUL_TE
 // bits of a product do not depend on signedness, so this serves signed and
 // unsigned multiplies alike. dst may alias src1, so partial sums live in
 // temps and only the last instruction writes dst. Returns NULL when imm has
-// more than MAX_MUL_TERMS digits; the caller then emits a `mul`.
+// no digits (it is zero) or more than MAX_MUL_TERMS; the caller then emits a
+// `mul`.
 static struct AsmInstr* multiply_by_constant(struct Slice* func_name, struct Operand* dst,
                                              struct Operand* src1, int imm) {
   int shifts[MAX_MUL_TERMS];
   int signs[MAX_MUL_TERMS];
   int n = naf_terms((unsigned)imm, shifts, signs);
-  if (n > MAX_MUL_TERMS) {
+  if (n == 0 || n > MAX_MUL_TERMS) {
     return NULL;
   }
   struct AsmList out = { NULL, NULL };
@@ -393,13 +454,37 @@ static struct AsmInstr* multiply_by_constant(struct Slice* func_name, struct Ope
   return out.head;
 }
 
+// Whether `x <op> imm` is x whatever x is: adding, subtracting, or-ing or
+// xor-ing 0, shifting by 0, multiplying or dividing by 1.
+static bool is_identity_literal(enum ALUOp op, int imm) {
+  switch (op) {
+    case ALU_ADD:
+    case ALU_SUB:
+    case ALU_OR:
+    case ALU_XOR:
+    case ALU_LSL:
+    case ALU_LSR:
+    case ALU_ASL:
+    case ALU_ASR:
+      return imm == 0;
+    case ALU_SMUL:
+    case ALU_UMUL:
+    case ALU_SDIV:
+    case ALU_UDIV:
+      return imm == 1;
+    default:
+      return false;
+  }
+}
+
 // Lower `dst = src1 <op> src2` to shifts and masks when op is a multiply,
 // divide, or modulo and the (right) operand is a positive power-of-two
 // literal, and a multiply by a positive literal too large for the `mul`
 // immediate but with few NAF digits to shifts and adds
-// (multiply_by_constant). Returns NULL if no pattern applies, in which case
-// the caller emits a plain ASM_BINARY (one `mul`, `div`, or `mod`
-// instruction).
+// (multiply_by_constant). A literal that leaves src1 as it is
+// (is_identity_literal) makes the whole operation a Mov. Returns NULL if no
+// pattern applies, in which case the caller emits a plain ASM_BINARY (one
+// `mul`, `div`, or `mod` instruction).
 //
 // Power-of-two divides and modulos stay shifts even though `div` and `mod`
 // would be fewer instructions for the signed forms: hardware division is
@@ -425,6 +510,12 @@ static struct AsmInstr* strength_reduce_binary(struct Slice* func_name, enum ALU
     return NULL;
   }
   int imm = src2->op.lit.value;
+  if (is_identity_literal(op, imm)) {
+    // Scaling an index by an element size of 1 and adding a member offset of
+    // 0 leave these behind. As a Mov, register allocation can coalesce the
+    // result with src1, and nothing is left of the operation.
+    return asm_mov(dst, src1);
+  }
   if (commutes && imm > 0 && !is_power_of_two((size_t)imm)) {
     // One `mul rA, rB, imm` when the constant fits its immediate.
     return fits_mul_imm(imm) ? NULL : multiply_by_constant(func_name, dst, src1, imm);
@@ -451,8 +542,8 @@ static struct AsmInstr* strength_reduce_binary(struct Slice* func_name, enum ALU
     case ALU_SMOD: {
       bool is_mod = op == ALU_SMOD;
       if (k == 0) {
-        // x / 1 == x and x % 1 == 0.
-        asm_emit(&out, asm_mov(dst, is_mod ? lit_operand(0, &kWordType) : src1));
+        // x % 1 == 0 (x / 1 was an identity above).
+        asm_emit(&out, asm_mov(dst, lit_operand(0, &kWordType)));
         return out.head;
       }
       // dst may alias src1, so build the bias in a temp and only write dst last.
@@ -482,32 +573,37 @@ static struct AsmInstr* asm_get_address(struct Operand* dst, struct Operand* src
 }
 
 // Load through a pointer; is_volatile selects VolatileLoad so later passes
-// keep the access.
+// keep the access. The access has dst's width.
 static struct AsmInstr* asm_load(bool is_volatile, struct Operand* dst, struct Operand* ptr, int offset) {
   struct AsmInstr* instr = new_asm_instr(is_volatile ? ASM_VOLATILE_LOAD : ASM_LOAD);
   if (is_volatile) {
     instr->instr.asm_volatile_load.dst = dst;
     instr->instr.asm_volatile_load.src = ptr;
     instr->instr.asm_volatile_load.offset = offset;
+    instr->instr.asm_volatile_load.type = dst->asm_type;
   } else {
     instr->instr.asm_load.dst = dst;
     instr->instr.asm_load.src = ptr;
     instr->instr.asm_load.offset = offset;
+    instr->instr.asm_load.type = dst->asm_type;
   }
   return instr;
 }
 
-// Store through a pointer; is_volatile selects VolatileStore.
-static struct AsmInstr* asm_store(bool is_volatile, struct Operand* ptr, struct Operand* src, int offset) {
+// Store `type` bytes of src through a pointer; is_volatile selects VolatileStore.
+static struct AsmInstr* asm_store(bool is_volatile, struct Operand* ptr, struct Operand* src, int offset,
+                                  struct AsmType* type) {
   struct AsmInstr* instr = new_asm_instr(is_volatile ? ASM_VOLATILE_STORE : ASM_STORE);
   if (is_volatile) {
     instr->instr.asm_volatile_store.dst = ptr;
     instr->instr.asm_volatile_store.src = src;
     instr->instr.asm_volatile_store.offset = offset;
+    instr->instr.asm_volatile_store.type = type;
   } else {
     instr->instr.asm_store.dst = ptr;
     instr->instr.asm_store.src = src;
     instr->instr.asm_store.offset = offset;
+    instr->instr.asm_store.type = type;
   }
   return instr;
 }
@@ -947,11 +1043,60 @@ static struct Operand* fourbyte_piece(struct Slice* name, size_t offset, size_t 
   return make_pseudo_mem(name, get_fourbyte_type(offset, aggregate_size), (int)offset);
 }
 
+// Whether a static initializer leaves every byte of its object zero. A NULL
+// list is a tentative definition, which C initializes to zero.
+static bool init_is_all_zeros(const struct InitList* init) {
+  for (const struct InitList* cur = init; cur != NULL; cur = cur->next) {
+    const struct StaticInit* value = cur->value;
+    switch (value->int_type) {
+      case ZERO_INIT:
+        break;
+      case CHAR_INIT:
+      case UCHAR_INIT:
+      case SHORT_INIT:
+      case USHORT_INIT:
+      case INT_INIT:
+      case UINT_INIT:
+      case LONG_INIT:
+      case ULONG_INIT:
+        if (value->value.num != 0) {
+          return false;
+        }
+        break;
+      case STRING_INIT:
+        for (size_t i = 0; i < value->value.string->len; i++) {
+          if (value->value.string->start[i] != '\0') {
+            return false;
+          }
+        }
+        break;
+      case POINTER_INIT:
+        // The address of another object, which the assembler fills in.
+        return false;
+    }
+  }
+  return true;
+}
+
+// Whether a static object goes to .bss instead of .data: a variable of at
+// least kBssMinObjectBytes that starts out as zeros. Its bytes then take no
+// room in the output file; the program loader supplies the zeros.
+static bool belongs_in_bss(const struct TopLevel* tac_top) {
+  if (tac_top->type != STATIC_VAR) {
+    return false;
+  }
+  const struct TACStaticVar* var = &tac_top->top.tac_static_var;
+  return get_type_size(var->var_type) >= kBssMinObjectBytes &&
+         init_is_all_zeros(var->init_values);
+}
+
 // Lower a TAC program into the ASM IR representation.
 // tac_prog is the TAC program to lower (must be non-NULL);
-//         emit_sections controls whether .data/.text directives are emitted.
+//         emit_sections controls whether .data/.text directives are emitted;
+//         zeros_in_bss moves the static objects that belongs_in_bss accepts
+//         into a .bss section after .data.
 // Returns a newly allocated ASM program rooted in arena storage.
-struct AsmProg* prog_to_asm(struct TACProg* tac_prog, bool emit_sections) {
+struct AsmProg* prog_to_asm(struct TACProg* tac_prog, bool emit_sections, bool zeros_in_bss) {
   if (tac_prog == NULL) {
     asm_gen_error("program", NULL, "input TAC program is NULL");
   }
@@ -964,12 +1109,35 @@ struct AsmProg* prog_to_asm(struct TACProg* tac_prog, bool emit_sections) {
 
   append_asm_top_level(asm_prog, section_or_align(emit_sections, &data_directive_slice));
 
+  bool any_in_bss = false;
   for (struct TopLevel* tac_top = tac_prog->statics; tac_top != NULL; tac_top = tac_top->next) {
+    if (zeros_in_bss && belongs_in_bss(tac_top)) {
+      any_in_bss = true;
+      continue;
+    }
     struct AsmTopLevel* asm_top = top_level_to_asm(tac_top);
     if (asm_top == NULL) {
       asm_gen_error("top-level", NULL, "failed to lower TAC static");
     }
     append_asm_top_level(asm_prog, asm_top);
+  }
+
+  // A file without such objects gets no .bss directive and reads as before.
+  if (any_in_bss) {
+    append_asm_top_level(asm_prog, section_or_align(emit_sections, &bss_directive_slice));
+    for (struct TopLevel* tac_top = tac_prog->statics; tac_top != NULL; tac_top = tac_top->next) {
+      if (!belongs_in_bss(tac_top)) {
+        continue;
+      }
+      struct AsmTopLevel* asm_top = top_level_to_asm(tac_top);
+      if (asm_top == NULL) {
+        asm_gen_error("top-level", NULL, "failed to lower TAC static");
+      }
+      // .bss holds sizes, not values (Dioptase-Assembler/docs/syntax.md,
+      // "Directives"). Without a list the object is written as one .space.
+      asm_top->top.asm_static_var.init_values = NULL;
+      append_asm_top_level(asm_prog, asm_top);
+    }
   }
 
   append_asm_top_level(asm_prog, section_or_align(emit_sections, &text_directive_slice));
@@ -1141,7 +1309,11 @@ static struct AsmInstr* call_to_asm(struct Slice* func_name,
   }
 
   // Stack arguments are pushed last-to-first; each occupies a full 4-byte slot
-  // per the ABI so SP stays aligned.
+  // per the ABI so SP stays aligned. A char or short scalar is pushed as a
+  // whole word like an int: the callee may read the slot wider than the value,
+  // because an unsigned char or short passed where an int is expected is not
+  // converted, only read as one. Pieces of an aggregate are copied byte by
+  // byte, and only their own bytes are read back.
   size_t stack_bytes = 0;
   size_t stack_arg_count = operand_list_length(stack_args);
   for (size_t idx = stack_arg_count; idx > 0; ) {
@@ -1149,7 +1321,6 @@ static struct AsmInstr* call_to_asm(struct Slice* func_name,
     struct Operand* arg = operand_list_get(stack_args, idx);
     size_t copy_size = asm_type_size(arg->asm_type);
     bool needs_byte_copy = arg->asm_type->type == BYTE_ARRAY ||
-                           copy_size < kStackSlotBytes ||
                            operand_base_alignment(arg) < copy_size;
     if (needs_byte_copy) {
       if (copy_size > kStackSlotBytes) {
@@ -1191,7 +1362,7 @@ static struct AsmInstr* call_to_asm(struct Slice* func_name,
       if (needs_byte_copy) {
         asm_emit(&out, copy_bytes_from_reg(func_name, ret_reg, dest, dest_size));
       } else {
-        asm_emit(&out, asm_mov(dest, reg_operand(ret_reg, dest->asm_type)));
+        asm_emit(&out, asm_mov_from_abi_reg(dest, ret_reg));
       }
       ret_reg_index++;
     }
@@ -1307,7 +1478,7 @@ static struct AsmInstr* copy_aggregate_through_pointer(struct Slice* func_name, 
     struct Operand* other_chunk = add_offset_typed(other, (int)chunk_offset, chunk_type);
     int ptr_offset = offset + (int)chunk_offset;
     asm_emit(&out, is_load ? asm_load(false, other_chunk, ptr, ptr_offset)
-                           : asm_store(false, ptr, other_chunk, ptr_offset));
+                           : asm_store(false, ptr, other_chunk, ptr_offset, chunk_type));
     chunk_offset += asm_type_size(chunk_type);
   }
   return out.head;
@@ -1376,10 +1547,17 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
       }
       struct Operand* dst = tac_val_to_asm(copy_instr->dst);
       struct Operand* src = tac_val_to_asm(copy_instr->src);
-      if (tac_instr->type == TACCOPY) {
-        return asm_mov(dst, src);
+      if (tac_instr->type == TACVOLATILE_WRITE) {
+        return asm_volatile_copy(true, dst, src);
       }
-      return asm_volatile_copy(tac_instr->type == TACVOLATILE_WRITE, dst, src);
+      struct AsmInstr* copy = tac_instr->type == TACCOPY ? asm_mov(dst, src)
+                                                         : asm_volatile_copy(false, dst, src);
+      if (is_narrow_type(dst->asm_type) && !mov_keeps_narrow(dst, src)) {
+        // In practice a constant of a signed narrow type, which TAC keeps
+        // sign-extended: `signed char c = -1` copies Const(-1).
+        copy->next = asm_narrow_fixup(dst);
+      }
+      return copy;
     }
     case TACUNARY: {
       struct TACUnary* unary_instr = &tac_instr->instr.tac_unary;
@@ -1387,27 +1565,48 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
       instr->instr.asm_unary.op = unary_instr->op;
       instr->instr.asm_unary.dst = tac_val_to_asm(unary_instr->dst);
       instr->instr.asm_unary.src = tac_val_to_asm(unary_instr->src);
+      instr->next = asm_narrow_fixup(instr->instr.asm_unary.dst);
       return instr;
     }
     case TACBINARY: {
       struct TACBinary* binary_instr = &tac_instr->instr.tac_binary;
-      struct AsmInstr* reduced = strength_reduce_binary(
-          func_name, binary_instr->alu_op, tac_val_to_asm(binary_instr->dst),
-          tac_val_to_asm(binary_instr->src1), tac_val_to_asm(binary_instr->src2));
-      if (reduced != NULL) {
-        return reduced;
+      struct Operand* dst = tac_val_to_asm(binary_instr->dst);
+      struct AsmList out = { NULL, NULL };
+      asm_emit(&out, strength_reduce_binary(
+          func_name, binary_instr->alu_op, dst,
+          tac_val_to_asm(binary_instr->src1), tac_val_to_asm(binary_instr->src2)));
+      if (out.head == NULL) {
+        asm_emit(&out, asm_binary(binary_instr->alu_op, dst, tac_val_to_asm(binary_instr->src1),
+                                  tac_val_to_asm(binary_instr->src2)));
       }
-      return asm_binary(binary_instr->alu_op, tac_val_to_asm(binary_instr->dst),
-                        tac_val_to_asm(binary_instr->src1), tac_val_to_asm(binary_instr->src2));
+      // A compound assignment or ++/-- on a char or short computes in place.
+      asm_emit(&out, asm_narrow_fixup(dst));
+      return out.head;
     }
     case TACCOND_JUMP: {
       // ASM: Cmp src1, src2; CondJump cond, label
       struct TACCondJump* cond_jump_instr = &tac_instr->instr.tac_cond_jump;
+      struct Operand* src1 = tac_val_to_asm(cond_jump_instr->src1);
+      struct Operand* src2 = tac_val_to_asm(cond_jump_instr->src2);
+      enum TACCondition cond = cond_jump_instr->condition;
+      if (src2->type == OPERAND_LIT && src2->op.lit.value != 0 && src1->type != OPERAND_LIT) {
+        // The machine compares a register with a constant only as
+        // `cmp rA, imm`, which sets the flags for imm - rA (docs/ISA.md,
+        // "Arithmetic"; Dioptase-Assembler/docs/syntax.md, `cmp rA, i`): the
+        // constant is the left operand. So test `x <cond> constant` as
+        // `constant <mirrored cond> x`, which is one instruction when the
+        // constant fits the immediate (emit_compare in codegen.c). Zero stays
+        // on the right: r0 already is a register that holds it.
+        struct Operand* constant = src2;
+        src2 = src1;
+        src1 = constant;
+        cond = mirror_tac_condition(cond);
+      }
       struct AsmInstr* cmp = new_asm_instr(ASM_CMP);
-      cmp->instr.asm_cmp.src1 = tac_val_to_asm(cond_jump_instr->src1);
-      cmp->instr.asm_cmp.src2 = tac_val_to_asm(cond_jump_instr->src2);
+      cmp->instr.asm_cmp.src1 = src1;
+      cmp->instr.asm_cmp.src2 = src2;
       struct AsmInstr* jump = new_asm_instr(ASM_COND_JUMP);
-      jump->instr.asm_cond_jump.cond = cond_jump_instr->condition;
+      jump->instr.asm_cond_jump.cond = cond;
       jump->instr.asm_cond_jump.label = cond_jump_instr->label;
       cmp->next = jump;
       return cmp;
@@ -1460,8 +1659,11 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
         return aggregate_through_pointer(func_name, store_instr->dst_ptr, store_instr->offset, store_instr->src,
                                          type, false);
       }
+      // The store has the width of the object, not of the value: see TACStore.
+      struct Type* store_type = store_instr->dst_type != NULL ? store_instr->dst_type : type;
       return asm_store(tac_instr->type == TACVOLATILE_STORE, tac_val_to_asm(store_instr->dst_ptr),
-                       tac_val_to_asm(store_instr->src), store_instr->offset);
+                       tac_val_to_asm(store_instr->src), store_instr->offset,
+                       type_to_asm_type(store_type));
     }
     case TACVOLATILE_COPY_TO_OFFSET:
     case TACCOPY_TO_OFFSET: {
@@ -1506,17 +1708,26 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
       return instr;
     }
     case TACTRUNC: {
-      struct AsmInstr* instr = new_asm_instr(ASM_TRUNC);
-      instr->instr.asm_trunc.dst = tac_val_to_asm(tac_instr->instr.tac_trunc.dst);
-      instr->instr.asm_trunc.src = tac_val_to_asm(tac_instr->instr.tac_trunc.src);
-      instr->instr.asm_trunc.size = tac_instr->instr.tac_trunc.target_size;
-      return instr;
+      struct Operand* dst = tac_val_to_asm(tac_instr->instr.tac_trunc.dst);
+      struct Operand* src = tac_val_to_asm(tac_instr->instr.tac_trunc.src);
+      size_t size = tac_instr->instr.tac_trunc.target_size;
+      if (src->type != OPERAND_LIT && asm_type_size(src->asm_type) <= size) {
+        // The source is itself a char or short no wider than the target, so
+        // it has nothing above the target's width to clear (asm_gen.h,
+        // "Narrow values"). This is a cast between the signed and unsigned
+        // type of one width, (unsigned char)signed_char: a copy, which
+        // register allocation can coalesce away.
+        return asm_mov(dst, src);
+      }
+      return asm_trunc(dst, src, size);
     }
     case TACEXTEND: {
       struct AsmInstr* instr = new_asm_instr(ASM_EXTEND);
       instr->instr.asm_extend.dst = tac_val_to_asm(tac_instr->instr.tac_extend.dst);
       instr->instr.asm_extend.src = tac_val_to_asm(tac_instr->instr.tac_extend.src);
       instr->instr.asm_extend.size = tac_instr->instr.tac_extend.src_size;
+      // Sign-extending a char into a short sets the bits above the short too.
+      instr->next = asm_narrow_fixup(instr->instr.asm_extend.dst);
       return instr;
     }
     default:
@@ -2166,7 +2377,7 @@ static struct AsmInstr* set_up_params_from_vals(struct Slice* func_name,
     if (needs_byte_copy) {
       asm_emit(&out, copy_bytes_from_reg(func_name, param_reg, param, param_size));
     } else {
-      asm_emit(&out, asm_mov(param, reg_operand(param_reg, param->asm_type)));
+      asm_emit(&out, asm_mov_from_abi_reg(param, param_reg));
     }
     reg_index++;
   }

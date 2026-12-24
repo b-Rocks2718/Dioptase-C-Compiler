@@ -131,6 +131,7 @@ enum MachineInstrType {
   MACHINE_RET,
   MACHINE_JMP,
   MACHINE_CMP,
+  MACHINE_CMPI, // `cmp ra, imm`: sets the flags for imm - ra
 
   // directives
   MACHINE_FILL,
@@ -240,9 +241,11 @@ struct MachineInstr {
 };
 
 // Lower a pseudo-free ASM program to machine instructions. Reads the global
-// asm_symbol_table for static object layout. Exits with a diagnostic on
+// asm_symbol_table for static object layout. With near_calls, a call by name
+// is two instructions that reach +-8 MiB instead of the assembler's `call`,
+// which is three and reaches any address. Exits with a diagnostic on
 // malformed input; never returns NULL.
-struct MachineProg* prog_to_machine(struct AsmProg* asm_prog);
+struct MachineProg* prog_to_machine(struct AsmProg* asm_prog, bool near_calls);
 
 // Return true if the given register is callee-saved according to the calling convention.
 bool is_callee_saved(enum Reg reg);

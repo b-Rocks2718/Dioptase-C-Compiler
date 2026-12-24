@@ -8,8 +8,10 @@
 #include "constant_fold.h"
 #include "dead_code_elim.h"
 #include "copy_prop.h"
+#include "common_subexpr.h"
 #include "dead_store_elim.h"
 #include "inlining.h"
+#include "loop_rotation.h"
 #include "slice.h"
 
 #include <limits.h>
@@ -22,7 +24,7 @@
 // reserved options do not have passes yet, so they do not require a CFG.
 static bool has_body_optimization(struct OptimizationOptions options) {
   return options.constant_fold || options.dead_code_elim || options.copy_prop ||
-         options.dead_store_elim;
+         options.common_subexpr_elim || options.dead_store_elim;
 }
 
 // Append name to list unless it is NULL or already in seen.
@@ -189,6 +191,12 @@ static struct TACInstrList optimize_body(
     if (options.copy_prop) {
       cfg = copy_prop(cfg, aliased_vars);
     }
+    if (options.common_subexpr_elim) {
+      // After copy propagation, so operands that are copies of one another
+      // already go by one name; the Copies this leaves are propagated in the
+      // next iteration.
+      cfg = common_subexpr_elim(cfg, aliased_vars);
+    }
 
     if (options.dead_store_elim) {
       cfg = dead_store_elim(cfg, static_vars, aliased_vars);
@@ -213,7 +221,23 @@ static struct TACInstrList optimize_body(
 // reaches a fixed point. Translation-unit static names are collected once and
 // reused, while address-taken names are invariant for each function.
 void optimize(struct TACProg* prog, struct OptimizationOptions options) {
-  if (prog == NULL || !(has_body_optimization(options) || options.inline_opt)) {
+  if (prog == NULL) {
+    return;
+  }
+
+  // Rotate before the other passes, so that they see both copies of a loop's
+  // test: the one at the top is folded away where the first trip is known to
+  // run (`for (i = 0; i < 8; i++)`), and the one at the bottom is optimized
+  // together with the end of the loop body.
+  if (options.loop_rotate) {
+    for (struct TopLevel* top = prog->head; top != NULL; top = top->next) {
+      if (top->type == FUNC) {
+        rotate_loops(top->top.tac_func.body.head, top->top.tac_func.name);
+      }
+    }
+  }
+
+  if (!(has_body_optimization(options) || options.inline_opt)) {
     return;
   }
 
