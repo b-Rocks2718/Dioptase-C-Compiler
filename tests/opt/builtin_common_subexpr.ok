@@ -1,0 +1,332 @@
+Key: around_call.tmp.3
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: around_call.tmp.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: around_call.tmp.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: around_call.tmp.6
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: first.4
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: first.9
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: a.1
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: a.6
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: callee
+  Type: func(ret_type=int, param_types=[int*, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: false
+    Storage Class: None
+
+Key: b.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: b.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: word.0
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: word.3
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: word.8
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: reused
+  Type: func(ret_type=int, param_types=[int, int, int*, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: word.11
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: first.12
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: second.5
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: around_call
+  Type: func(ret_type=int, param_types=[int, int, int*, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: second.10
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: second.13
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: reused.tmp.0
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: reused.tmp.1
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: reused.tmp.2
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: twice
+  Type: func(ret_type=int, param_types=[int*, ])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: twice.tmp.7
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: twice.tmp.8
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: twice.tmp.9
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+TACProg
+    Func reused global
+        Params: a.1, b.2, word.3
+        Body:
+            Binary AddOp Var(reused.tmp.0), Var(a.1), Var(b.2)
+            Copy Var(first.4), Var(reused.tmp.0)
+            AtomicFetchAdd void, [Var(word.3)], Var(first.4)
+            Copy Var(reused.tmp.1), Var(reused.tmp.0)
+            Copy Var(second.5), Var(reused.tmp.1)
+            Binary AddOp Var(reused.tmp.2), Var(first.4), Var(second.5)
+            Return Var(reused.tmp.2)
+            Return Const(0)
+    Func around_call global
+        Params: a.6, b.7, word.8
+        Body:
+            Binary AddOp Var(around_call.tmp.3), Var(a.6), Var(b.7)
+            Copy Var(first.9), Var(around_call.tmp.3)
+            Call callee -> Var(around_call.tmp.4) (Var(word.8))
+            Binary AddOp Var(around_call.tmp.5), Var(a.6), Var(b.7)
+            Copy Var(second.10), Var(around_call.tmp.5)
+            Binary AddOp Var(around_call.tmp.6), Var(first.9), Var(second.10)
+            Return Var(around_call.tmp.6)
+            Return Const(0)
+    Func twice global
+        Params: word.11
+        Body:
+            AtomicFetchAdd Var(twice.tmp.7), [Var(word.11)], Const(1)
+            Copy Var(first.12), Var(twice.tmp.7)
+            AtomicFetchAdd Var(twice.tmp.8), [Var(word.11)], Const(1)
+            Copy Var(second.13), Var(twice.tmp.8)
+            Binary AddOp Var(twice.tmp.9), Var(first.12), Var(second.13)
+            Return Var(twice.tmp.9)
+            Return Const(0)
+Function reused
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Binary AddOp Var(reused.tmp.0), Var(a.1), Var(b.2)
+    Copy Var(first.4), Var(reused.tmp.0)
+    AtomicFetchAdd void, [Var(word.3)], Var(first.4)
+    Copy Var(reused.tmp.1), Var(reused.tmp.0)
+    Copy Var(second.5), Var(reused.tmp.1)
+    Binary AddOp Var(reused.tmp.2), Var(first.4), Var(second.5)
+    Return Var(reused.tmp.2)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]
+
+Function around_call
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    Binary AddOp Var(around_call.tmp.3), Var(a.6), Var(b.7)
+    Copy Var(first.9), Var(around_call.tmp.3)
+    Call callee -> Var(around_call.tmp.4) (Var(word.8))
+    Binary AddOp Var(around_call.tmp.5), Var(a.6), Var(b.7)
+    Copy Var(second.10), Var(around_call.tmp.5)
+    Binary AddOp Var(around_call.tmp.6), Var(first.9), Var(second.10)
+    Return Var(around_call.tmp.6)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]
+
+Function twice
+CFG (4 nodes)
+===============
+[ENTRY]
+    edges:
+      +-- entry --> [B1]
+
+[B1]
+    AtomicFetchAdd Var(twice.tmp.7), [Var(word.11)], Const(1)
+    Copy Var(first.12), Var(twice.tmp.7)
+    AtomicFetchAdd Var(twice.tmp.8), [Var(word.11)], Const(1)
+    Copy Var(second.13), Var(twice.tmp.8)
+    Binary AddOp Var(twice.tmp.9), Var(first.12), Var(second.13)
+    Return Var(twice.tmp.9)
+    edges:
+      +-- return --> [EXIT]
+
+[B2]
+    Return Const(0)
+    edges:
+      +-- return --> [EXIT]
+
+[EXIT]
+    edges: none
+
+       [ENTRY]
+   +------+
+   v
+ [B1]         [B2]
+   +------+     |
+          +-----+
+          v
+       [EXIT]

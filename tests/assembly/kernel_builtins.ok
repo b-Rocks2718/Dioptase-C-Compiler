@@ -1,0 +1,321 @@
+	
+	.data
+	.align 4
+next_mask:
+	.space 4
+	
+	.text
+
+	.global get_core_id
+get_core_id:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	crmv r9, cr9
+	swa r9, [bp, -4]
+	lwa r1, [bp, -4]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global interrupts_disable
+interrupts_disable:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	crmv r9, cr3
+	swa r9, [bp, -4]
+	crmv cr3, r0
+	lwa r1, [bp, -4]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global interrupts_restore
+interrupts_restore:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	crmv cr3, r9
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global set_pid
+set_pid:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -12
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	swa r9, [bp, -8]
+	crmv r9, cr1
+	swa r9, [bp, -12]
+	lwa r9, [bp, -8]
+	crmv cr1, r9
+	lwa r1, [bp, -12]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global swap_mask
+swap_mask:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -8
+	# Function Body
+	lw r9, [next_mask]
+	swa r9, [bp, -4]
+	crmv r9, cr3
+	swa r9, [bp, -8]
+	lwa r9, [bp, -4]
+	crmv cr3, r9
+	lwa r1, [bp, -8]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global get_user_sp
+get_user_sp:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	crmv r9, sp
+	swa r9, [bp, -4]
+	lwa r1, [bp, -4]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global set_user_sp
+set_user_sp:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	crmv sp, r9
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global tlb_read
+tlb_read:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -8
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	tlbr r9, r9
+	swa r9, [bp, -8]
+	lwa r1, [bp, -8]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global tlb_write
+tlb_write:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -8
+	# Function Body
+	swa r1, [bp, -4]
+	swa r2, [bp, -8]
+	lwa r9, [bp, -4]
+	lwa r10, [bp, -8]
+	tlbw r10, r9
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global tlb_invalidate
+tlb_invalidate:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	tlbi r9
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global tlb_flush
+tlb_flush:
+	tlbc
+	mov r1 r0
+	ret
+
+	.global wakeup_core_2
+wakeup_core_2:
+	ipi 2
+	mov r1 r0
+	ret
+
+	.global mode_sleep
+mode_sleep:
+	mode sleep
+	mov r1 r0
+	ret
+
+	.global shutdown
+shutdown:
+	mode halt
+	mov r1 r0
+	ret
+
+	.global unused
+unused:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -12
+	# Function Body
+	swa r1, [bp, -4]
+	crmv r9, cr9
+	swa r9, [bp, -8]
+	lwa r9, [bp, -8]
+	swa r9, [bp, -12]
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global discarded
+discarded:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -16
+	# Function Body
+	swa r1, [bp, -4]
+	swa r0, [bp, -8]
+discarded.for.15.start:
+	lwa r9, [bp, -8]
+	lwa r10, [bp, -4]
+	cmp r9 r10
+	bae discarded.for.15.break
+discarded.for.15.continue:
+	lwa r9, [bp, -8]
+	swa r9, [bp, -12]
+	lwa r9, [bp, -8]
+	add r9 r9 1
+	swa r9, [bp, -8]
+	add r9 r0 5
+	crmv cr1, r9
+	jmp discarded.for.15.start
+discarded.for.15.break:
+discarded.for.16.start:
+	lwa r9, [bp, -8]
+	cmp r9 r0
+	bbe discarded.for.16.break
+discarded.for.16.continue:
+	lwa r9, [bp, -8]
+	swa r9, [bp, -16]
+	lwa r9, [bp, -8]
+	add r9 r9 -1
+	swa r9, [bp, -8]
+	jmp discarded.for.16.start
+discarded.for.16.break:
+	lwa r9, [bp, -4]
+	crmv cr3, r9
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret

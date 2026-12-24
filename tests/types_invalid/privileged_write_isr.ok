@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_write_isr.c:3:24: __builtin_crmv_write writes control register 2, which docs/ISA.md makes read-only: ISR changes through eoi, not crmv

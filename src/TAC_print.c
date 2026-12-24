@@ -493,6 +493,59 @@ void print_tac_instr(const struct TACInstr* instr, unsigned tabs) {
       print_tac_val(instr->instr.tac_extend.src);
       printf(", %zu\n", instr->instr.tac_extend.src_size);
       break;
+    case TACBUILTIN: {
+      // The operands an operation has, in this order:
+      //   AtomicExchange dst, [addr + offset], value
+      //   CrWrite cr3, value
+      //   TlbWrite addr, value
+      //   Ipi 2
+      // `void` stands for the result of an exchange, fetch-add or load that
+      // the program does not use; an operation without a result shows none.
+      const struct TACBuiltin* builtin = &instr->instr.tac_builtin;
+      const char* separator = " ";
+      printf("%s", tac_builtin_op_name(builtin->op));
+      if (tac_builtin_has_result(builtin->op)) {
+        printf("%s", separator);
+        if (builtin->dst == NULL) {
+          printf("void");
+        } else {
+          print_tac_val(builtin->dst);
+        }
+        separator = ", ";
+      }
+      switch (builtin->op) {
+        case TAC_ATOMIC_EXCHANGE:
+        case TAC_ATOMIC_FETCH_ADD:
+        case TAC_ATOMIC_LOAD:
+        case TAC_ATOMIC_STORE:
+          printf("%s", separator);
+          print_tac_address(builtin->addr, builtin->offset);
+          separator = ", ";
+          break;
+        case TAC_CR_READ:
+        case TAC_CR_WRITE:
+          printf("%scr%d", separator, builtin->number);
+          separator = ", ";
+          break;
+        case TAC_IPI:
+          printf("%s%d", separator, builtin->number);
+          separator = ", ";
+          break;
+        default:
+          if (builtin->addr != NULL) {
+            printf("%s", separator);
+            print_tac_val(builtin->addr);
+            separator = ", ";
+          }
+          break;
+      }
+      if (builtin->value != NULL) {
+        printf("%s", separator);
+        print_tac_val(builtin->value);
+      }
+      printf("\n");
+      break;
+    }
     default:
       printf("Instr?\n");
       break;

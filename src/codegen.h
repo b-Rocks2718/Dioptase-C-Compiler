@@ -51,6 +51,21 @@ enum MachineInstrType {
   MACHINE_LBA,
   MACHINE_LB,
   MACHINE_SB,
+  // Atomic exchange and fetch-add with a base register.
+  MACHINE_SWPA,
+  MACHINE_FADA,
+  // Privileged instructions (docs/ISA.md, "Privileged Instructions"), which
+  // only the privileged builtins produce (builtins.h).
+  MACHINE_CRMV_FROM_CR, // crmv rA, crN
+  MACHINE_CRMV_TO_CR,   // crmv crN, rB
+  MACHINE_CRMV,         // crmv rA, rB: r31 is the register, not the kernel's alias
+  MACHINE_TLBR,
+  MACHINE_TLBW,
+  MACHINE_TLBI,
+  MACHINE_TLBC,
+  MACHINE_IPI,
+  MACHINE_MODE_SLEEP,
+  MACHINE_MODE_HALT,
   MACHINE_BR,
   MACHINE_BZ,
   MACHINE_BNZ,
@@ -184,6 +199,22 @@ struct MachineMem {
   int imm;
 };
 
+// Atomic exchange or fetch-add on the word at rb + imm (docs/ISA.md,
+// "Atomics"): ra receives what the word held, rc is the value stored or added.
+struct MachineAtomic {
+  enum Reg ra;
+  enum Reg rc;
+  enum Reg rb;
+  int imm;
+};
+
+// A general register and the number of a control register, for a crmv
+// between the two (docs/ISA.md, "Move to/from control regs").
+struct MachineControl {
+  enum Reg reg;
+  int cr;
+};
+
 // Register/immediate or register/label move (movi, lui, adpc).
 struct MachineMovi {
   enum Reg ra;
@@ -225,6 +256,8 @@ union MachineInstrVariant {
   struct MachineReg2 reg2;
   struct MachineReg reg;
   struct MachineMem mem;
+  struct MachineAtomic atomic;
+  struct MachineControl control;
   struct MachineMovi movi;
   struct MachineTarget target;
   struct MachineComment comment;

@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/static_init_comma.c:3:22: non-constant initializer for global variable limit

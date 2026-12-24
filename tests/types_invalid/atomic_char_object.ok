@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/atomic_char_object.c:3:30: __atomic_exchange_n accesses a 32-bit object (an int, an unsigned int, an enum or a pointer), the only size the machine has atomic instructions for, but its first argument points to a char (8 bits)

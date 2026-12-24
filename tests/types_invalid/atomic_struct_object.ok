@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/atomic_struct_object.c:8:26: __atomic_load_n accesses a 32-bit object (an int, an unsigned int, an enum or a pointer), the only size the machine has atomic instructions for, but its first argument points to a struct

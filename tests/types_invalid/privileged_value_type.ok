@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_value_type.c:3:18: cannot convert type for assignment

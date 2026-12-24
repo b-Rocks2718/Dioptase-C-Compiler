@@ -421,7 +421,10 @@ define RUN_TESTS
 	for t in $(TYPES_TESTS); do \
 		printf "%s %-20s " '-' "$$t"; \
 		out="$(TEST_TYPES_DIR)/$$t.out"; \
-		if $(TEST_EXEC) -types "$(TEST_TYPES_DIR)/$$t.c" > "$$out" 2>/dev/null; then \
+		flags_file="$(TEST_TYPES_DIR)/$$t.flags"; \
+		flags=""; \
+		if [ -f "$$flags_file" ]; then flags="$$(cat "$$flags_file")"; fi; \
+		if $(TEST_EXEC) -types $$flags "$(TEST_TYPES_DIR)/$$t.c" > "$$out" 2>/dev/null; then \
 			if diff -u "$(TEST_TYPES_DIR)/$$t.ok" "$$out" >/dev/null 2>&1; then \
 				echo "$$GREEN PASS $$NC"; passed=$$((passed+1)); \
 			else \
@@ -435,7 +438,10 @@ define RUN_TESTS
 	for t in $(TYPES_INVALID_TESTS); do \
 		printf "%s %-20s " '-' "$$t"; \
 		out="$(TEST_TYPES_INVALID_DIR)/$$t.out"; \
-		if $(TEST_EXEC) -types "$(TEST_TYPES_INVALID_DIR)/$$t.c" > "$$out" 2>&1; then \
+		flags_file="$(TEST_TYPES_INVALID_DIR)/$$t.flags"; \
+		flags=""; \
+		if [ -f "$$flags_file" ]; then flags="$$(cat "$$flags_file")"; fi; \
+		if $(TEST_EXEC) -types $$flags "$(TEST_TYPES_INVALID_DIR)/$$t.c" > "$$out" 2>&1; then \
 			echo "$$RED FAIL $$NC"; \
 		else \
 			if [ -f "$(TEST_TYPES_INVALID_DIR)/$$t.ok" ]; then \

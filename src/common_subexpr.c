@@ -226,6 +226,11 @@ struct CFG* common_subexpr_elim(struct CFG* cfg, struct SliceList aliased_vars) 
         continue;
       }
       if (instr->type != TACBINARY || !is_candidate(&instr->instr.tac_binary, &aliased)) {
+        // A builtin (TAC.h, "Builtins as barriers") is handled here too. It
+        // is never an expression to reuse, so two of them are never merged,
+        // and since it clobbers no register the expressions that do not name
+        // its destination stay available across it. That is safe for the
+        // same reason as across a call: none of their variables is aliased.
         forget_assigned(&set, instr);
         continue;
       }

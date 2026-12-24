@@ -610,7 +610,7 @@ int main(int argc, const char *const *const argv) {
     return finish(&c, BCC_EXIT_OK);
   }
 
-  if (!typecheck_program(prog)) {
+  if (!typecheck_program(prog, cl.kernel_mode, show[DIAG_INTERP])) {
     fprintf(stderr, "Typechecking failed\n");
     return finish(&c, BCC_EXIT_TYPES);
   }

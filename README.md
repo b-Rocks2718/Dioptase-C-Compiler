@@ -146,6 +146,51 @@ Arguments are converted as for a declared parameter. A 16.16 fixed-point multipl
 
 `__builtin_clz`, `__builtin_ctz`, and `__builtin_popcount` have GCC's names and signatures, so code using them also builds with a host compiler; GCC leaves a zero argument to the first two undefined, while bcc returns 32. A builtin can only be called: it has no address. If a program declares its own function with one of these names, that function is called instead.
 
+#### Atomic builtins
+
+```c
+T    __atomic_exchange_n(T *p, T value);  // *p = value;  returns what *p held before   swpa
+T    __atomic_fetch_add(T *p, T value);   // *p += value; returns what *p held before   fada
+T    __atomic_load_n(T *p);               // returns *p                                 lwa
+void __atomic_store_n(T *p, T value);     // *p = value                                 swa
+```
+
+Each is one instruction that accesses the word at `p` once. `T` is any type that fills one 32-bit word: `int`, `unsigned`, an enum or a pointer (for `__atomic_fetch_add` not a pointer). The machine has atomic instructions for 32-bit data only (docs/ISA.md, "Atomics"), so a pointer to anything else is a compile error that says so. `value` is converted to `T` as by assignment and the result has type `T`. The three that write reject a pointer to a `const` object.
+
+These are GCC's names **without GCC's last argument, the memory order**. Every access is sequentially consistent, which is the only order the machine has. Code that also builds with a host compiler maps them with a macro, for example `#define __atomic_load_n(p) __atomic_load_n((p), __ATOMIC_SEQ_CST)`.
+
+To the optimizer an atomic builtin is the call it replaces, without the call. Another thread may read or write any static object, and any object whose address has been taken, while it runs. So no value of such an object is carried across it, a store before it is not removed because of a store after it, and the builtin itself is never removed, merged with another one, or moved. That keeps `spin_lock_acquire(&lock); x = shared;` right when the lock function is inlined. What it does not cost is what a call costs: registers keep their values, a function that uses one can still be a leaf, `&object->member` and `&array[3]` become the instruction's displacement, and a result that is not used ties up no register.
+
+A result is not used where C throws the value of the call away: the call is an expression statement, the first or third expression of a `for`, the left side of a comma or the operand of a cast to `void`, or it is the right side of a comma that stands in one of these places. That holds without `-opt` too. With `-opt` a result that is assigned and never read is not used either.
+
+#### Privileged builtins
+
+With `-kernel` the instructions of docs/ISA.md, "Privileged Instructions", are builtins too. Without `-kernel` a call to one is a compile error, because the instruction raises an exception in user mode. With `-interp` it is one as well, because the TAC interpreter has no control registers, no TLB and no other cores.
+
+```c
+unsigned __builtin_crmv_read(cr);          // control register cr                           crmv rA, crN
+unsigned __builtin_crmv_write(cr, value);  // cr = value; returns what cr held before       crmv crN, rB
+unsigned __builtin_crmv_read_r31(void);    // r31 itself                                    crmv rA, r31
+void     __builtin_crmv_write_r31(value);  // r31 itself = value                            crmv r31, rB
+unsigned __builtin_tlbr(vaddr);            // the TLB entry for vaddr, 0 if there is none   tlbr rA, rB
+void     __builtin_tlbw(entry, vaddr);     // map vaddr to entry                            tlbw rA, rB
+void     __builtin_tlbi(vaddr);            // drop the TLB entry for vaddr                  tlbi rB
+void     __builtin_tlbc(void);             // drop every TLB entry                          tlbc
+void     __builtin_ipi(core);              // interrupt core                                ipi n
+void     __builtin_mode_sleep(void);       // sleep until an interrupt                      mode sleep
+void     __builtin_mode_halt(void);        // halt until reset                              mode halt
+```
+
+`cr` and `core` are integer constant expressions, because the instruction encodes them. They are checked against docs/ISA.md: `cr` is 0 to 9 or 12 (10 and 11 are reserved), `__builtin_crmv_write` does not take the read-only registers 2 (ISR) and 9 (CID), and `core` is 0 to 3. Every other argument and every result is an `unsigned`, so a pointer needs a cast. `__builtin_tlbw` takes its arguments in the order of the instruction's operands. `eoi`, `rfe`, `ipi all` and `crmv` between two control registers have no builtin.
+
+`__builtin_crmv_write` is `crmv rA, crN` followed by `crmv crN, rB`, two instructions between which an interrupt can arrive, like the assembly routine `mov r1, imr; mov imr, r0`. The value to write is complete before the first of the two, as an argument is before a call: a variable that lives in memory is loaded before the register is read. Where the call's value is not used, in the places listed above for the atomic builtins, it is the second instruction alone.
+
+In kernel mode the name `r31` stands for cr8, the kernel stack pointer. `crmv` is the one instruction that reaches r31 itself, where the stack pointer of the interrupted code is, and the two `_r31` builtins are that form.
+
+The compiler checks the number of a register, not what the register means. Writing cr8 moves the stack the function is running on, and what cr5 (FLG) holds between two statements is whatever the instructions the compiler chose left there.
+
+To the optimizer these builtins are barriers exactly like the atomic ones, with one addition: `__builtin_crmv_read`, `__builtin_crmv_read_r31` and `__builtin_tlbr` only read, so a call whose result is not used is dropped. Two reads are never merged into one. Between two reads of cr9 the thread may have moved to another core.
+
 ### Where static objects are placed
 
 Static objects are written to `.data`, with one exception in a user program
@@ -221,7 +266,7 @@ Stage-specific tests live in these folders:
 - `tests/parser` and `tests/parser_invalid` (`-ast`)
 - `tests/idents` and `tests/idents_invalid` (`-idents`)
 - `tests/labels` and `tests/labels_invalid` (`-labels`)
-- `tests/types` and `tests/types_invalid` (`-types`)
+- `tests/types` and `tests/types_invalid` (`-types`, optional `.flags` file for extra args such as `-kernel`)
 - `tests/cfg` (`-cfg`)
 - `tests/call_graph` (`-cg`)
 - `tests/opt` (`-tac -cfg`, with optimization flags from a matching `.flags` file)
@@ -236,7 +281,7 @@ make test
 make test-release
 ```
 
-`make test` and `make test-release` also build and run the TAC interpreter, TAC execution, emulator execution, and full emulator execution tests from `tests/tac_interpreter_tests.c`, `tests/tac_exec_tests.c`, `tests/emu_exec_tests.c`, and `tests/emu_exec_full_tests.c` All three execution suites run every `.c` file in `tests/exec/`, compile it with the host C compiler as ground truth, and compare `main`'s return value. Each execution suite runs once without optimizations and once with `OPT_TEST_FLAGS`, which defaults to `-opt` near the top of the Makefile. A fixture containing the text `tac-exec: skip` (conventionally in its header comment, with the reason) is skipped by the TAC execution suite but still runs in both emulator suites; use this for programs the TAC interpreter cannot run, such as ones that pass structs by value.
+`make test` and `make test-release` also build and run the TAC interpreter, TAC execution, emulator execution, and full emulator execution tests from `tests/tac_interpreter_tests.c`, `tests/tac_exec_tests.c`, `tests/emu_exec_tests.c`, and `tests/emu_exec_full_tests.c` All three execution suites run every `.c` file in `tests/exec/`, compile it with the host C compiler as ground truth, and compare `main`'s return value. Each execution suite runs once without optimizations and once with `OPT_TEST_FLAGS`, which defaults to `-opt` near the top of the Makefile. A fixture containing the text `tac-exec: skip` (conventionally in its header comment, with the reason) is skipped by the TAC execution suite but still runs in both emulator suites; use this for programs the TAC interpreter cannot run, such as ones that pass structs by value. The full emulator suite compiles with `-kernel` and defines `EMU_EXEC_FULL`; a fixture that needs kernel mode puts that part under `#ifdef EMU_EXEC_FULL` and returns 0 everywhere else (`tests/exec/kernel_builtins.c`).
 
 I also use [test cases from Writing a C Compiler](https://github.com/nlsandler/writing-a-c-compiler-tests#) via the wrapper in `tests/wacc_tac_compiler.py`. They 
 can be run with the makefile targets mentioning `wacc`.

@@ -1,0 +1,79 @@
+	
+	.data
+	
+	.text
+
+	.global add_if
+add_if:
+	cmp r2 r0
+	bz add_if.end.0
+	add r10 r0 1
+	fada r9, r10, [r1, 0]
+add_if.end.0:
+	mov r1 r0
+	ret
+
+	.global swap_if
+swap_if:
+	cmp r3 r0
+	bz swap_if.end.1
+	swpa r2, r2, [r1, 0]
+swap_if.end.1:
+	mov r1 r2
+	ret
+
+	.global load_if
+load_if:
+	mov r19 r0
+	cmp r2 r0
+	bz load_if.end.2
+	lwa r19, [r1, 0]
+load_if.end.2:
+	mov r1 r19
+	ret
+
+	.global store_if
+store_if:
+	cmp r2 r0
+	bz store_if.end.3
+	swa r0, [r1, 0]
+store_if.end.3:
+	mov r1 r0
+	ret
+
+	.global mask_if
+mask_if:
+	cmp r1 r0
+	bz mask_if.end.4
+	crmv cr3, r0
+mask_if.end.4:
+	mov r1 r0
+	ret
+
+	.global pid_if
+pid_if:
+	mov r19 r0
+	cmp r1 r0
+	bz pid_if.end.5
+	crmv r19, cr1
+pid_if.end.5:
+	mov r1 r19
+	ret
+
+	.global unmap_if
+unmap_if:
+	cmp r2 r0
+	bz unmap_if.end.6
+	tlbi r1
+unmap_if.end.6:
+	mov r1 r0
+	ret
+
+	.global sleep_if
+sleep_if:
+	cmp r1 r0
+	bz sleep_if.end.7
+	mode sleep
+sleep_if.end.7:
+	mov r1 r0
+	ret

@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_arg_count.c:2:17: __builtin_tlbc takes 0 arguments, but the call passes 1

@@ -29,6 +29,16 @@ struct Type kVoidType = { .type = VOID_TYPE };
 
 static bool typecheck_had_error;
 
+// Whether the program is compiled with -kernel, so that it runs in kernel
+// mode and may use the privileged builtins.
+static bool typecheck_kernel_mode;
+
+// Whether the TAC interpreter is going to run the program (-interp). It has
+// no control registers, no TLB and no other cores, so the privileged builtins
+// are refused here, where the error has a place in the source and the
+// compiler still exits in the ordinary way.
+static bool typecheck_interpreted;
+
 // Apply the integer promotions to the integer operand of pointer arithmetic
 // (C11 6.5.6p8 scales the promoted value by the pointee size). Without the
 // cast, TAC lowering would scale the offset in the operand's own type, so a
@@ -122,8 +132,10 @@ static enum StorageClass merge_storage_class(enum StorageClass existing,
 
 // Typecheck every declaration in a program.
 // Returns true on success; false on any type error.
-bool typecheck_program(struct Program* program) {
+bool typecheck_program(struct Program* program, bool kernel_mode, bool interpreted) {
   typecheck_had_error = false;
+  typecheck_kernel_mode = kernel_mode;
+  typecheck_interpreted = interpreted;
   global_symbol_table = create_symbol_table(1024);
   global_type_table = create_type_table(1024);
 
@@ -2340,30 +2352,263 @@ bool typecheck_expr(struct Expr* expr) {
   }
 }
 
-// Typecheck a function call argument list.
-// Returns true on success; false on any type error.
-// Typecheck a call to a compiler builtin (builtins.h): each argument is
-// converted by assignment to int or unsigned int, as for a declared
-// parameter, and the call gets the builtin's result type. Identifier
-// resolution has already established that no declaration shadows the name.
+// What an atomic builtin was asked to access, for the diagnostic that rejects
+// it: the kind of object, with its size where the size is the reason.
+static const char* atomic_object_description(const struct Type* object) {
+  switch (object->type) {
+    case CHAR_TYPE:
+    case SCHAR_TYPE:
+    case UCHAR_TYPE:
+      return "a char (8 bits)";
+    case SHORT_TYPE:
+    case USHORT_TYPE:
+      return "a short (16 bits)";
+    case LONG_TYPE:
+    case ULONG_TYPE:
+      return "a long (64 bits)";
+    case STRUCT_TYPE:
+      return "a struct";
+    case UNION_TYPE:
+      return "a union";
+    case ARRAY_TYPE:
+      return "an array";
+    case FUN_TYPE:
+      return "a function";
+    case VOID_TYPE:
+      return "void";
+    case INT_TYPE:
+    case UINT_TYPE:
+    case ENUM_TYPE:
+    case POINTER_TYPE:
+      break;
+  }
+  return "a 32-bit object";
+}
+
+// Typecheck a call to an atomic builtin (builtins.h). These are generic: the
+// first argument is a pointer to the word accessed, whose type T decides the
+// rest. A value argument is converted to T by assignment and the call has
+// type T, or void for a store. T has to be a type one 32-bit word holds,
+// because the machine's atomic instructions work on 32-bit data only
+// (docs/ISA.md, "Atomics"). const and volatile on T do not change the
+// access, except that a builtin that writes rejects a const object as an
+// assignment would.
+static bool typecheck_atomic_call(struct Expr* call, const struct Builtin* builtin) {
+  struct ArgList* args = call->expr.fun_call_expr.args;
+  if (args == NULL) {
+    // The caller has compared the argument count with the builtin table, in
+    // which every atomic builtin has at least the pointer.
+    type_error_at(call->loc, "the builtin table gives %s no pointer argument; "
+                  "an atomic builtin takes the address of the word it accesses",
+                  builtin->name);
+    return false;
+  }
+  struct Expr** pointer = &args->arg;
+  if (!typecheck_convert_expr(pointer)) {
+    return false;
+  }
+  if (!is_pointer_type((*pointer)->value_type)) {
+    type_error_at((*pointer)->loc,
+                  "the first argument of %s must be a pointer to the 32-bit object to "
+                  "access, but it is not a pointer",
+                  builtin->name);
+    return false;
+  }
+
+  struct Type* object = (*pointer)->value_type->type_data.pointer_type.referenced_type;
+  bool is_integer = object->type == INT_TYPE || object->type == UINT_TYPE ||
+                    object->type == ENUM_TYPE;
+  if (!is_integer && object->type != POINTER_TYPE) {
+    type_error_at((*pointer)->loc,
+                  "%s accesses a 32-bit object (an int, an unsigned int, an enum or a "
+                  "pointer), the only size the machine has atomic instructions for, "
+                  "but its first argument points to %s",
+                  builtin->name, atomic_object_description(object));
+    return false;
+  }
+  if (builtin->op == TAC_ATOMIC_FETCH_ADD && !is_integer) {
+    type_error_at((*pointer)->loc,
+                  "__atomic_fetch_add adds to an int, an unsigned int or an enum, but "
+                  "its first argument points to a pointer");
+    return false;
+  }
+  if (builtin->op != TAC_ATOMIC_LOAD && object->is_const) {
+    type_error_at((*pointer)->loc,
+                  "%s writes the object its first argument points to, but that object "
+                  "is const",
+                  builtin->name);
+    return false;
+  }
+
+  struct Type* value_type = unqualify_type(object);
+  if (args->next != NULL) {
+    struct Expr** value = &args->next->arg;
+    if (!typecheck_convert_expr(value) || !convert_by_assignment(value, value_type)) {
+      return false;
+    }
+  }
+  call->value_type = builtin->op == TAC_ATOMIC_STORE ? &kVoidType : value_type;
+  return true;
+}
+
+// Numbers docs/ISA.md gives a meaning of their own. Every control register
+// number from 0 to kLastControlRegister that is not named here is a register
+// that crmv reads and writes ("Control Registers").
+enum {
+  kControlRegisterIsr = 2,             // read-only to crmv; eoi acknowledges interrupts
+  kControlRegisterCid = 9,             // the read-only core ID
+  kFirstReservedControlRegister = 10,  // cr10 and cr11: crmv raises an invalid
+  kLastReservedControlRegister = 11,   // instruction exception
+  kLastControlRegister = 12,           // cr12, TLBF
+  kLastIpiCore = 3,                    // `ipi n` encodes the core in two bits
+};
+
+// Evaluate the first argument of a privileged builtin that names a control
+// register or a core. The number is part of the instruction's encoding, so it
+// has to be an integer constant expression; `what` is how the diagnostic
+// calls it ("a control register"). A negative number comes back as a value
+// above every valid one.
+static bool eval_builtin_number(struct ArgList* arg, const struct Builtin* builtin,
+                                const char* what, uint64_t* out_number) {
+  if (!typecheck_convert_expr(&arg->arg)) {
+    return false;
+  }
+  if (!is_arithmetic_type(arg->arg->value_type) || !eval_const(arg->arg, out_number)) {
+    type_error_at(arg->arg->loc,
+                  "the first argument of %s names %s, which the instruction encodes, so "
+                  "it must be an integer constant expression, but it is not one",
+                  builtin->name, what);
+    return false;
+  }
+  return true;
+}
+
+// Print number as the program wrote it: eval_const sign-extends the value of
+// a signed type to 64 bits.
+static void format_builtin_number(char* buffer, size_t size, uint64_t number,
+                                  struct Type* type) {
+  if (is_signed_type(type)) {
+    snprintf(buffer, size, "%lld", (long long)number);
+  } else {
+    snprintf(buffer, size, "%llu", (unsigned long long)number);
+  }
+}
+
+// Typecheck a call to a privileged builtin (builtins.h): it needs -kernel and
+// a program that is not going to be interpreted, a control register or core
+// number is checked against docs/ISA.md, and every other argument is
+// converted to unsigned int as for a declared parameter.
+static bool typecheck_privileged_call(struct Expr* call, const struct Builtin* builtin) {
+  if (!typecheck_kernel_mode) {
+    type_error_at(call->loc,
+                  "%s is a privileged instruction, which raises an exception in user "
+                  "mode (docs/ISA.md, \"Privileged Instructions\"); it is only "
+                  "available to a kernel, compiled with -kernel",
+                  builtin->name);
+    return false;
+  }
+  if (typecheck_interpreted) {
+    type_error_at(call->loc,
+                  "%s is a privileged instruction, which the TAC interpreter (-interp) "
+                  "cannot run: it has no control registers, no TLB and no other cores; "
+                  "the program needs an emulator or the machine",
+                  builtin->name);
+    return false;
+  }
+
+  struct ArgList* arg = call->expr.fun_call_expr.args;
+  bool names_register = builtin->op == TAC_CR_READ || builtin->op == TAC_CR_WRITE;
+  if (arg != NULL && (names_register || builtin->op == TAC_IPI)) {
+    uint64_t number = 0;
+    if (!eval_builtin_number(arg, builtin, names_register ? "a control register" : "a core",
+                             &number)) {
+      return false;
+    }
+    char written[32];
+    format_builtin_number(written, sizeof(written), number, arg->arg->value_type);
+    if (!names_register) {
+      if (number > kLastIpiCore) {
+        type_error_at(arg->arg->loc,
+                      "%s interrupts core 0 to %d, the cores `ipi n` can encode, but "
+                      "the call names core %s",
+                      builtin->name, (int)kLastIpiCore, written);
+        return false;
+      }
+    } else if (number > kLastControlRegister) {
+      type_error_at(arg->arg->loc,
+                    "%s names control register %s, but docs/ISA.md defines cr0 to cr%d",
+                    builtin->name, written, (int)kLastControlRegister);
+      return false;
+    } else if (number >= kFirstReservedControlRegister &&
+               number <= kLastReservedControlRegister) {
+      type_error_at(arg->arg->loc,
+                    "%s names control register %s, which docs/ISA.md reserves: crmv "
+                    "with cr%d or cr%d raises an invalid instruction exception",
+                    builtin->name, written, (int)kFirstReservedControlRegister,
+                    (int)kLastReservedControlRegister);
+      return false;
+    } else if (builtin->op == TAC_CR_WRITE &&
+               (number == kControlRegisterIsr || number == kControlRegisterCid)) {
+      type_error_at(arg->arg->loc,
+                    "%s writes control register %s, which docs/ISA.md makes read-only: "
+                    "%s",
+                    builtin->name, written,
+                    number == kControlRegisterIsr
+                        ? "ISR changes through eoi, not crmv"
+                        : "CID is the fixed number of the core");
+      return false;
+    }
+    arg = arg->next;
+  }
+
+  for (; arg != NULL; arg = arg->next) {
+    if (!typecheck_convert_expr(&arg->arg) || !convert_by_assignment(&arg->arg, &kUIntType)) {
+      return false;
+    }
+  }
+  call->value_type = builtin->unsigned_result ? &kUIntType : &kVoidType;
+  return true;
+}
+
+// Typecheck a call to a compiler builtin (builtins.h) and give the call the
+// builtin's result type. Identifier resolution has already established that
+// no declaration shadows the name.
 static bool typecheck_builtin_call(struct Expr* call, const struct Builtin* builtin) {
-  struct Type* param_type = builtin->unsigned_args ? &kUIntType : &kIntType;
   size_t num_args = 0;
   for (struct ArgList* arg = call->expr.fun_call_expr.args; arg != NULL; arg = arg->next) {
     num_args++;
-    if (!typecheck_convert_expr(&arg->arg) || !convert_by_assignment(&arg->arg, param_type)) {
-      return false;
-    }
   }
   if (num_args != builtin->num_args) {
     type_error_at(call->loc, "%s takes %zu argument%s, but the call passes %zu",
                   builtin->name, builtin->num_args, builtin->num_args == 1 ? "" : "s", num_args);
     return false;
   }
-  call->value_type = builtin->unsigned_result ? &kUIntType : &kIntType;
-  return true;
+
+  switch (builtin->kind) {
+    case BUILTIN_ALU: {
+      // Each argument is converted by assignment to int or unsigned int, as
+      // for a declared parameter.
+      struct Type* param_type = builtin->unsigned_args ? &kUIntType : &kIntType;
+      for (struct ArgList* arg = call->expr.fun_call_expr.args; arg != NULL; arg = arg->next) {
+        if (!typecheck_convert_expr(&arg->arg) || !convert_by_assignment(&arg->arg, param_type)) {
+          return false;
+        }
+      }
+      call->value_type = builtin->unsigned_result ? &kUIntType : &kIntType;
+      return true;
+    }
+    case BUILTIN_ATOMIC:
+      return typecheck_atomic_call(call, builtin);
+    case BUILTIN_PRIVILEGED:
+      return typecheck_privileged_call(call, builtin);
+  }
+  type_error_at(call->loc, "builtin %s has kind %d, which typechecking does not know",
+                builtin->name, (int)builtin->kind);
+  return false;
 }
 
+// Typecheck a function call argument list.
+// Returns true on success; false on any type error.
 bool typecheck_args(struct ArgList* args, struct ParamTypeList* types, struct Expr* call_site) {
   for (; args != NULL && types != NULL; args = args->next, types = types->next) {
     if (!typecheck_convert_expr(&args->arg)) {
@@ -3120,6 +3365,12 @@ static bool eval_const_typed(struct Expr* expr, uint64_t* out_value, struct Type
         return false;
       }
       struct BinaryExpr* bin_expr = &expr->expr.bin_expr;
+      // A constant expression has no comma operator in a part that is
+      // evaluated (C11 6.6p3). One in a part that is not, as in
+      // `1 ? 2 : (3, 4)` or `sizeof((3, 4))`, is never reached here.
+      if (bin_expr->op == COMMA_OP) {
+        return false;
+      }
       uint64_t left;
       uint64_t right;
       struct Type* left_type;

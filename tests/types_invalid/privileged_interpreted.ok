@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_interpreted.c:9:34: __builtin_crmv_read is a privileged instruction, which the TAC interpreter (-interp) cannot run: it has no control registers, no TLB and no other cores; the program needs an emulator or the machine

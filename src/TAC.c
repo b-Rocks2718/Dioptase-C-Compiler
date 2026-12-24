@@ -19,6 +19,9 @@
 // tail-call lowering.
 static const struct Builtin* call_builtin(const struct Expr* call);
 
+// Defined with call_to_TAC; statements and `for` loops need it first.
+static struct TACInstrList discarded_expr_to_TAC(struct Slice* func_name, struct Expr* expr);
+
 static int tac_temp_counter = 0;
 static int tac_label_counter = 0;
 
@@ -194,12 +197,102 @@ struct TACOperands tac_instr_operands(struct TACInstr* instr) {
       add_val_operand(&ops, &in->tac_extend.dst, TAC_DEF);
       add_val_operand(&ops, &in->tac_extend.src, TAC_USE);
       break;
+    case TACBUILTIN:
+      // dst and value may be NULL (struct TACBuiltin).
+      add_val_operand(&ops, &in->tac_builtin.dst, TAC_DEF);
+      add_val_operand(&ops, &in->tac_builtin.addr, TAC_USE);
+      add_val_operand(&ops, &in->tac_builtin.value, TAC_USE);
+      break;
     case TACJUMP:
     case TACLABEL:
     case TACBOUNDARY:
       break;
   }
   return ops;
+}
+
+const char* tac_builtin_op_name(enum TACBuiltinOp op) {
+  switch (op) {
+    case TAC_ATOMIC_EXCHANGE:
+      return "AtomicExchange";
+    case TAC_ATOMIC_FETCH_ADD:
+      return "AtomicFetchAdd";
+    case TAC_ATOMIC_LOAD:
+      return "AtomicLoad";
+    case TAC_ATOMIC_STORE:
+      return "AtomicStore";
+    case TAC_CR_READ:
+      return "CrRead";
+    case TAC_CR_WRITE:
+      return "CrWrite";
+    case TAC_R31_READ:
+      return "R31Read";
+    case TAC_R31_WRITE:
+      return "R31Write";
+    case TAC_TLB_READ:
+      return "TlbRead";
+    case TAC_TLB_WRITE:
+      return "TlbWrite";
+    case TAC_TLB_INVALIDATE:
+      return "TlbInvalidate";
+    case TAC_TLB_CLEAR:
+      return "TlbClear";
+    case TAC_IPI:
+      return "Ipi";
+    case TAC_MODE_SLEEP:
+      return "ModeSleep";
+    case TAC_MODE_HALT:
+      return "ModeHalt";
+  }
+  return "Builtin?";
+}
+
+bool tac_builtin_has_result(enum TACBuiltinOp op) {
+  switch (op) {
+    case TAC_ATOMIC_EXCHANGE:
+    case TAC_ATOMIC_FETCH_ADD:
+    case TAC_ATOMIC_LOAD:
+    case TAC_CR_READ:
+    case TAC_R31_READ:
+    case TAC_TLB_READ:
+      return true;
+    case TAC_ATOMIC_STORE:
+    case TAC_CR_WRITE:
+    case TAC_R31_WRITE:
+    case TAC_TLB_WRITE:
+    case TAC_TLB_INVALIDATE:
+    case TAC_TLB_CLEAR:
+    case TAC_IPI:
+    case TAC_MODE_SLEEP:
+    case TAC_MODE_HALT:
+      return false;
+  }
+  return false;
+}
+
+bool tac_builtin_is_pure_read(enum TACBuiltinOp op) {
+  switch (op) {
+    case TAC_CR_READ:
+    case TAC_R31_READ:
+    case TAC_TLB_READ:
+      return true;
+    // An atomic load is not in this list: it stands for an access the
+    // program asked for by name, like a volatile read, and it stays.
+    case TAC_ATOMIC_LOAD:
+    case TAC_ATOMIC_EXCHANGE:
+    case TAC_ATOMIC_FETCH_ADD:
+    case TAC_ATOMIC_STORE:
+    case TAC_CR_WRITE:
+    case TAC_R31_WRITE:
+    case TAC_TLB_WRITE:
+    case TAC_TLB_INVALIDATE:
+    case TAC_TLB_CLEAR:
+    case TAC_IPI:
+    case TAC_MODE_SLEEP:
+    case TAC_MODE_HALT:
+      return false;
+  }
+  return false;
 }
 
 // Build a one-element list, or an empty list if instr is NULL.
@@ -1229,7 +1322,7 @@ struct TACInstrList stmt_to_TAC(struct Slice* func_name, struct Statement* stmt)
       return expr_instrs;
     }
     case EXPR_STMT:
-      return expr_to_TAC_convert(func_name, stmt->statement.expr_stmt.expr, NULL);
+      return discarded_expr_to_TAC(func_name, stmt->statement.expr_stmt.expr);
     case IF_STMT: {
       if (stmt->statement.if_stmt.else_stmt != NULL) {
         // if-else statement
@@ -1473,8 +1566,9 @@ struct TACInstrList for_init_to_TAC(struct Slice* func_name, struct ForInit* ini
       if (init_->init.expr_init == NULL) {
         return tac_instr_list(NULL);
       }
-      struct ExprResult init_result;
-      return expr_to_TAC(func_name, init_->init.expr_init, &init_result);
+      // Evaluated as a void expression, like an expression statement: an
+      // object that is only named is read, which matters when it is volatile.
+      return discarded_expr_to_TAC(func_name, init_->init.expr_init);
     }
     default:
       tac_error_at(NULL, "invalid for-init type");
@@ -1621,8 +1715,8 @@ struct TACInstrList for_to_TAC(struct Slice* func_name,
 
   struct TACInstrList end_instrs = tac_instr_list(NULL);
   if (end != NULL) {
-    struct ExprResult end_result;
-    end_instrs = expr_to_TAC(func_name, end, &end_result);
+    // A void expression like the first clause.
+    end_instrs = discarded_expr_to_TAC(func_name, end);
   }
 
   struct TACInstrList instrs = tac_instr_list(NULL);
@@ -1799,12 +1893,243 @@ static const struct Builtin* call_builtin(const struct Expr* call) {
   return builtin_lookup(callee->expr.var_expr.name);
 }
 
+// Lower a void expression, one whose value is not wanted, for its effects
+// only: an expression statement, the first and the third expression of a
+// `for`, the left side of a comma, the operand of a cast to void, and the
+// right side of a comma that is itself one of these.
+//
+// For most expressions that is lowering without a destination. A builtin is
+// told that nothing takes its value (result NULL in call_to_TAC) and is then
+// lowered without a place for one: `__atomic_fetch_add(&n, 1);` leaves every
+// register it could have taken to the code around it, also when the
+// optimizer is off. A cast to void needs no case here: lower_cast_expr comes
+// back with its operand.
+static struct TACInstrList discarded_expr_to_TAC(struct Slice* func_name, struct Expr* expr) {
+  if (expr->type == BINARY && expr->expr.bin_expr.op == COMMA_OP) {
+    struct TACInstrList instrs = discarded_expr_to_TAC(func_name, expr->expr.bin_expr.left);
+    concat_TAC_instrs(&instrs, discarded_expr_to_TAC(func_name, expr->expr.bin_expr.right));
+    return instrs;
+  }
+  if (expr->type == FUNCTION_CALL && call_builtin(expr) != NULL) {
+    return call_to_TAC(func_name, expr, NULL, false);
+  }
+  return expr_to_TAC_convert(func_name, expr, NULL);
+}
+
+// Lower the pointer argument of an atomic builtin to a base value plus a
+// constant byte offset, which is how the instructions address memory
+// (`[rB, i]` in docs/ISA.md). The address of a member or of an element with a
+// constant index then needs no instruction of its own: for `&lock->owner` the
+// base is `lock` and the offset that of `owner`. Any other pointer is
+// evaluated as an ordinary expression and gets offset 0.
+static struct TACInstrList atomic_address_to_TAC(struct Slice* func_name, struct Expr* pointer,
+                                                 struct Val** out_base, int* out_offset) {
+  // A cast from one pointer type to another does not change the address:
+  // `(int*)&lock->owner`.
+  while (pointer->type == CAST && is_pointer_type(pointer->expr.cast_expr.target) &&
+         is_pointer_type(pointer->expr.cast_expr.expr->value_type)) {
+    pointer = pointer->expr.cast_expr.expr;
+  }
+
+  if (pointer->type != ADDR_OF) {
+    *out_base = (struct Val*)arena_alloc(sizeof(struct Val));
+    *out_offset = 0;
+    return expr_to_TAC_convert(func_name, pointer, *out_base);
+  }
+
+  struct ExprResult object;
+  struct TACInstrList instrs = expr_to_TAC(func_name, pointer->expr.addr_of_expr.expr, &object);
+  switch (object.type) {
+    case DEREFERENCED_POINTER:
+      // &p->member, &p[3], &*p: the pointer is already a value.
+      *out_base = object.val;
+      *out_offset = object.offset;
+      return instrs;
+    case PLAIN_OPERAND:
+    case SUB_OBJECT: {
+      // &variable, &variable.member, &array[3]: the variable's address is the
+      // base. GetAddress also tells the optimizer that the variable lives in
+      // memory.
+      bool is_whole = object.type == PLAIN_OPERAND;
+      struct Val* base = make_temp(func_name, pointer->value_type);
+      struct TACInstr* addr_instr = tac_instr_create(TACGET_ADDRESS);
+      addr_instr->instr.tac_get_address.dst = base;
+      addr_instr->instr.tac_get_address.src =
+          is_whole ? object.val : tac_make_var(object.base, tac_builtin_type(UINT_TYPE));
+      tac_emit(&instrs, addr_instr);
+      *out_base = base;
+      *out_offset = is_whole ? 0 : object.offset;
+      return instrs;
+    }
+  }
+  tac_error_at(pointer->loc, "address-of operand has ExprResult type %d, which names no object",
+               (int)object.type);
+  return tac_instr_list(NULL);
+}
+
+// Lower a call to an atomic builtin (builtins.h) into one TACBUILTIN. result
+// is NULL when the caller throws the value away; the instruction then has no
+// destination.
+static struct TACInstrList atomic_call_to_TAC(struct Slice* func_name, struct Expr* expr,
+                                              const struct Builtin* builtin,
+                                              struct ExprResult* result) {
+  // AST:
+  // __atomic_op(pointer[, value])
+  // TAC:
+  // <pointer>            (down to its base, see atomic_address_to_TAC)
+  // <value>
+  // Builtin op dst, [base + offset], value
+  //
+  // Typechecking has checked the argument count, so args and, for every
+  // operation but the load, args->next exist.
+  struct ArgList* args = expr->expr.fun_call_expr.args;
+  struct TACInstr* instr = tac_instr_create(TACBUILTIN);
+  struct TACBuiltin* atomic = &instr->instr.tac_builtin;
+  atomic->op = builtin->op;
+  struct TACInstrList instrs =
+      atomic_address_to_TAC(func_name, args->arg, &atomic->addr, &atomic->offset);
+  if (builtin->op != TAC_ATOMIC_LOAD) {
+    atomic->value = (struct Val*)arena_alloc(sizeof(struct Val));
+    concat_TAC_instrs(&instrs, expr_to_TAC_convert(func_name, args->next->arg, atomic->value));
+  }
+  if (builtin->op != TAC_ATOMIC_STORE && result != NULL) {
+    atomic->dst = make_temp(func_name, expr->value_type);
+  }
+  tac_emit(&instrs, instr);
+
+  if (result != NULL) {
+    result->type = PLAIN_OPERAND;
+    result->val = atomic->dst;
+  }
+  return instrs;
+}
+
+// Lower the next argument of a builtin call to a value and step to the one
+// after it. Typechecking has compared the argument count with the builtin
+// table, so running out of arguments here is a compiler bug.
+static struct Val* builtin_arg_to_TAC(struct Slice* func_name, const struct Expr* call,
+                                      struct ArgList** arg, struct TACInstrList* instrs) {
+  if (*arg == NULL) {
+    tac_error_at(call->loc,
+                 "a builtin call reached TAC lowering with fewer arguments than its "
+                 "operation reads; typechecking checks the count against the builtin table");
+  }
+  struct Val* val = (struct Val*)arena_alloc(sizeof(struct Val));
+  concat_TAC_instrs(instrs, expr_to_TAC_convert(func_name, (*arg)->arg, val));
+  *arg = (*arg)->next;
+  return val;
+}
+
+// Lower a call to a privileged builtin (builtins.h). result is NULL when the
+// caller throws the value away.
+static struct TACInstrList privileged_call_to_TAC(struct Slice* func_name, struct Expr* expr,
+                                                  const struct Builtin* builtin,
+                                                  struct ExprResult* result) {
+  // AST:
+  // __builtin_op([number, ][operand, ...])
+  // TAC:
+  // <operands>, from left to right
+  // Builtin op dst, operands
+  //
+  // __builtin_crmv_write gives the register's old value, so it is two
+  // instructions, in the order of the assembly routines it replaces
+  // (`mov r1, imr; mov imr, r0`):
+  // <value>
+  // Copy tmp, value       (not for a constant)
+  // CrRead dst, crN
+  // CrWrite crN, tmp
+  //
+  // What a read produces is only wanted when the caller takes it. With no
+  // place for the value, a read is not emitted at all, which leaves a
+  // discarded __builtin_crmv_write as the write alone, also when the
+  // optimizer is off.
+  struct ArgList* arg = expr->expr.fun_call_expr.args;
+  struct TACInstr* instr = tac_instr_create(TACBUILTIN);
+  struct TACBuiltin* priv = &instr->instr.tac_builtin;
+  priv->op = builtin->op;
+  struct TACInstrList instrs = tac_instr_list(NULL);
+
+  if (priv->op == TAC_CR_READ || priv->op == TAC_CR_WRITE || priv->op == TAC_IPI) {
+    // The register or core number. Typechecking has checked that it is a
+    // constant and in range, so the conversion to int keeps its value.
+    uint64_t number = 0;
+    if (arg == NULL || !eval_const(arg->arg, &number)) {
+      tac_error_at(expr->loc,
+                   "%s reached TAC lowering without a constant first argument; "
+                   "typechecking requires an integer constant expression there",
+                   builtin->name);
+    }
+    priv->number = (int)number;
+    arg = arg->next;
+  }
+  switch (priv->op) {
+    case TAC_CR_WRITE:
+    case TAC_R31_WRITE:
+      priv->value = builtin_arg_to_TAC(func_name, expr, &arg, &instrs);
+      break;
+    case TAC_TLB_READ:
+    case TAC_TLB_INVALIDATE:
+      priv->addr = builtin_arg_to_TAC(func_name, expr, &arg, &instrs);
+      break;
+    case TAC_TLB_WRITE:
+      // __builtin_tlbw(entry, vaddr), the operand order of `tlbw rA, rB`.
+      priv->value = builtin_arg_to_TAC(func_name, expr, &arg, &instrs);
+      priv->addr = builtin_arg_to_TAC(func_name, expr, &arg, &instrs);
+      break;
+    default:
+      break;
+  }
+
+  struct Val* value = NULL;
+  if (result != NULL && priv->op == TAC_CR_WRITE) {
+    // The value to write is complete before the register is read, as an
+    // argument is before the call to the routine this replaces. A variable is
+    // an operand that the generated code loads where an instruction uses it.
+    // For a static `next` in `old = __builtin_crmv_write(3, next)` that would
+    // be after the read, and an interrupt between the two could change what
+    // gets written. The copy puts the load in front of the read. Copy
+    // propagation keeps the copy of everything an interrupt can reach,
+    // because the read is a builtin (TAC.h, "Builtins as barriers"). A
+    // constant has nothing to load.
+    if (priv->value->val_type != CONSTANT) {
+      struct Val* complete = make_temp(func_name, tac_builtin_type(UINT_TYPE));
+      tac_emit(&instrs, tac_copy_of(TACCOPY, complete, priv->value));
+      priv->value = complete;
+    }
+    value = make_temp(func_name, expr->value_type);
+    struct TACInstr* read = tac_instr_create(TACBUILTIN);
+    read->instr.tac_builtin.op = TAC_CR_READ;
+    read->instr.tac_builtin.dst = value;
+    read->instr.tac_builtin.number = priv->number;
+    tac_emit(&instrs, read);
+  } else if (result != NULL && tac_builtin_has_result(priv->op)) {
+    value = make_temp(func_name, expr->value_type);
+    priv->dst = value;
+  }
+  if (!tac_builtin_is_pure_read(priv->op) || priv->dst != NULL) {
+    tac_emit(&instrs, instr);
+  }
+
+  if (result != NULL) {
+    result->type = PLAIN_OPERAND;
+    result->val = value;
+  }
+  return instrs;
+}
+
 struct TACInstrList call_to_TAC(struct Slice* func_name, struct Expr* expr, struct ExprResult* result, bool is_tail_call) {
+  const struct Builtin* builtin = call_builtin(expr);
+  if (builtin != NULL && builtin->kind == BUILTIN_ATOMIC) {
+    return atomic_call_to_TAC(func_name, expr, builtin, result);
+  }
+  if (builtin != NULL && builtin->kind == BUILTIN_PRIVILEGED) {
+    return privileged_call_to_TAC(func_name, expr, builtin, result);
+  }
+
   struct Val* args = NULL;
   size_t num_args = 0;
   struct TACInstrList arg_instrs = args_to_TAC(func_name, expr->expr.fun_call_expr.args, &args, &num_args);
 
-  const struct Builtin* builtin = call_builtin(expr);
   if (builtin != NULL) {
     // AST:
     // __builtin_op(arg0[, arg1])
@@ -1815,8 +2140,9 @@ struct TACInstrList call_to_TAC(struct Slice* func_name, struct Expr* expr, stru
     // call to jump to.
     //
     // Typechecking rejects a call with the wrong argument count, and every
-    // builtin takes one or two arguments, so anything else here is a compiler
-    // bug. args is NULL for an empty list, which this check also rules out.
+    // arithmetic builtin takes one or two arguments, so anything else here is
+    // a compiler bug. args is NULL for an empty list, which this check also
+    // rules out.
     if (num_args != builtin->num_args || (num_args != 1 && num_args != 2)) {
       tac_error_at(expr->loc,
                    "builtin %s takes %zu argument(s) and lowers one or two, "
@@ -1828,7 +2154,7 @@ struct TACInstrList call_to_TAC(struct Slice* func_name, struct Expr* expr, stru
     struct Val* src2 = num_args == 2 ? &args[1] : &args[0];
     struct TACInstrList instrs = tac_instr_list(NULL);
     concat_TAC_instrs(&instrs, arg_instrs);
-    tac_emit(&instrs, tac_binary_of(builtin->op, value, src1, src2));
+    tac_emit(&instrs, tac_binary_of(builtin->alu_op, value, src1, src2));
     if (result != NULL) {
       result->type = PLAIN_OPERAND;
       result->val = value;
@@ -2024,12 +2350,50 @@ struct TACInstrList expr_to_TAC_convert(struct Slice* func_name, struct Expr* ex
   }
 }
 
-// Lower a binary expression: short-circuit && and ||, comparisons, compound
-// assignment, pointer arithmetic, and plain arithmetic.
+// Lower `left, right`. The operator throws left's value away, so left is
+// lowered for its effects only and is never asked for a value: a void left
+// side, as in `(log_event(), x)`, has none. The result is a copy of right's
+// value, and there is none when right is void, which makes the whole
+// expression void.
+static struct TACInstrList lower_comma_expr(struct Slice* func_name, struct Expr* expr,
+                                            struct ExprResult* result) {
+  struct BinaryExpr* comma = &expr->expr.bin_expr;
+  // AST:
+  // left, right
+  // TAC:
+  // <left>
+  // <right>
+  // Binary Mov dst, 0, right     (not when right is void)
+  struct TACInstrList instrs = discarded_expr_to_TAC(func_name, comma->left);
+  result->type = PLAIN_OPERAND;
+  if (expr->value_type->type == VOID_TYPE) {
+    concat_TAC_instrs(&instrs, discarded_expr_to_TAC(func_name, comma->right));
+    result->val = NULL;
+    return instrs;
+  }
+
+  struct Val* right_val = (struct Val*)arena_alloc(sizeof(struct Val));
+  concat_TAC_instrs(&instrs, expr_to_TAC_convert(func_name, comma->right, right_val));
+  // Mov ignores its first operand (TAC.h), so a zero stands there. The
+  // result is a value in a temporary, so it does not keep the volatile of a
+  // volatile right side (see lower_post_assign_expr).
+  struct Val* dst = make_temp(func_name, unqualify_type(expr->value_type));
+  tac_emit(&instrs, tac_binary_of(binop_to_aluop(COMMA_OP, expr->value_type), dst,
+                                  tac_make_const(0, tac_builtin_type(INT_TYPE)), right_val));
+  result->val = dst;
+  return instrs;
+}
+
+// Lower a binary expression: the comma, short-circuit && and ||, comparisons,
+// compound assignment, pointer arithmetic, and plain arithmetic.
 static struct TACInstrList lower_binary_expr(struct Slice* func_name, struct Expr* expr,
                                              struct ExprResult* result) {
   struct BinaryExpr* bin_expr = &expr->expr.bin_expr;
   enum BinOp op = bin_expr->op;
+
+  if (op == COMMA_OP) {
+    return lower_comma_expr(func_name, expr, result);
+  }
 
   if (op == BOOL_AND || op == BOOL_OR) {
     struct Val* left_val = (struct Val*)arena_alloc(sizeof(struct Val));
@@ -2385,7 +2749,11 @@ static struct TACInstrList lower_post_assign_expr(struct Slice* func_name, struc
                               tac_builtin_type(INT_TYPE));
   }
 
-  struct Val* old_val = make_temp(func_name, expr->value_type);
+  // The old value is held in a temporary, which is no volatile object even
+  // when the operand is one. With the qualifier left on, every use of the
+  // value would be lowered as one more read of a volatile object
+  // (val_is_volatile_var).
+  struct Val* old_val = make_temp(func_name, unqualify_type(expr->value_type));
   struct TACInstrList instrs = tac_instr_list(NULL);
   concat_TAC_instrs(&instrs, lhs_instrs);
 
@@ -2576,15 +2944,15 @@ static struct TACInstrList lower_unary_expr(struct Slice* func_name, struct Expr
 static struct TACInstrList lower_cast_expr(struct Slice* func_name, struct Expr* expr,
                                            struct ExprResult* result) {
   struct CastExpr* cast_expr = &expr->expr.cast_expr;
+  if (cast_expr->target->type == VOID_TYPE) {
+    // (void)e: e is lowered for its effects, and the cast has no value.
+    result->type = PLAIN_OPERAND;
+    result->val = NULL;
+    return discarded_expr_to_TAC(func_name, cast_expr->expr);
+  }
+
   struct Val* src_val = (struct Val*)arena_alloc(sizeof(struct Val));
   struct TACInstrList src_instrs = expr_to_TAC_convert(func_name, cast_expr->expr, src_val);
-
-  if (cast_expr->target->type == VOID_TYPE) {
-    // Casting to void is a no-op.
-    result->type = PLAIN_OPERAND;
-    result->val = src_val;
-    return src_instrs;
-  }
 
   size_t target_size = get_type_size(cast_expr->target);
   size_t src_size = get_type_size(cast_expr->expr->value_type);
@@ -3218,6 +3586,13 @@ bool compare_instrs(struct TACInstr* instr1, struct TACInstr* instr2) {
       return (instr1->instr.tac_extend.dst == instr2->instr.tac_extend.dst &&
               instr1->instr.tac_extend.src == instr2->instr.tac_extend.src &&
               instr1->instr.tac_extend.src_size == instr2->instr.tac_extend.src_size);
+    case TACBUILTIN:
+      return (instr1->instr.tac_builtin.op == instr2->instr.tac_builtin.op &&
+              instr1->instr.tac_builtin.dst == instr2->instr.tac_builtin.dst &&
+              instr1->instr.tac_builtin.addr == instr2->instr.tac_builtin.addr &&
+              instr1->instr.tac_builtin.value == instr2->instr.tac_builtin.value &&
+              instr1->instr.tac_builtin.offset == instr2->instr.tac_builtin.offset &&
+              instr1->instr.tac_builtin.number == instr2->instr.tac_builtin.number);
   }
 
   return false;

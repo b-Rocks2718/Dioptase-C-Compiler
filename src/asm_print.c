@@ -470,6 +470,43 @@ void print_asm_instr(const struct AsmInstr* instr, unsigned tabs) {
       print_operand(instr->instr.asm_volatile_store.src);
       printf("\n");
       break;
+    case ASM_BUILTIN: {
+      // The operands an operation has, in the order of the TAC listing:
+      //   AtomicExchange dst, [addr + offset], value
+      //   CrWrite cr3, value
+      //   TlbWrite addr, value
+      const struct AsmBuiltin* builtin = &instr->instr.asm_builtin;
+      bool is_atomic =
+          builtin->op == TAC_ATOMIC_EXCHANGE || builtin->op == TAC_ATOMIC_FETCH_ADD;
+      const char* separator = " ";
+      printf("%s", tac_builtin_op_name(builtin->op));
+      if (builtin->dst != NULL) {
+        printf("%s", separator);
+        print_operand(builtin->dst);
+        separator = ", ";
+      }
+      if (builtin->op == TAC_CR_READ || builtin->op == TAC_CR_WRITE) {
+        printf("%scr%d", separator, builtin->number);
+        separator = ", ";
+      } else if (builtin->op == TAC_IPI) {
+        printf("%s%d", separator, builtin->number);
+        separator = ", ";
+      }
+      if (builtin->addr != NULL) {
+        printf("%s%s", separator, is_atomic ? "[" : "");
+        print_operand(builtin->addr);
+        if (is_atomic) {
+          printf(" + %d]", builtin->offset);
+        }
+        separator = ", ";
+      }
+      if (builtin->value != NULL) {
+        printf("%s", separator);
+        print_operand(builtin->value);
+      }
+      printf("\n");
+      break;
+    }
     default:
       printf("Instr?\n");
       break;

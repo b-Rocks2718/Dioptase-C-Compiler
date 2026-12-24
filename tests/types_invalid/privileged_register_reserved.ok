@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/privileged_register_reserved.c:2:30: __builtin_crmv_read names control register 10, which docs/ISA.md reserves: crmv with cr10 or cr11 raises an invalid instruction exception

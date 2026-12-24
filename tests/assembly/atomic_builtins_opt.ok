@@ -1,0 +1,53 @@
+	
+	.data
+	
+	.text
+
+	.global exchange
+exchange:
+	swpa r1, r2, [r1, 4]
+	ret
+
+	.global set_owner
+set_owner:
+	swpa r1, r2, [r1, 8]
+	ret
+
+	.global add
+add:
+	fada r1, r2, [r1, 4]
+	ret
+
+	.global load
+load:
+	lwa r1, [r1, 4]
+	ret
+
+	.global store
+store:
+	swa r2, [r1, 4]
+	mov r1 r0
+	ret
+
+	.global unused
+unused:
+	swpa r9, r0, [r1, 0]
+	add r10 r0 1
+	fada r9, r10, [r1, 4]
+	mov r1 r0
+	ret
+
+	.global acquire
+acquire:
+	add r10 r0 1
+	swpa r19, r10, [r1, 0]
+	cmp r19 r0
+	bz acquire.while.12.break
+acquire.rotated.0:
+	add r10 r0 1
+	swpa r19, r10, [r1, 0]
+	cmp r19 r0
+	bnz acquire.rotated.0
+acquire.while.12.break:
+	mov r1 r0
+	ret

@@ -622,6 +622,39 @@ static struct AsmInstr* asm_volatile_copy(bool is_write, struct Operand* dst, st
   return instr;
 }
 
+// Where a builtin that reads puts the value. The instruction names a register
+// for it even when the program does not use it; that is scratch A, which is
+// free at every instruction and which register allocation does not hand out,
+// so the unused result costs nothing.
+static struct Operand* builtin_result_operand(const struct TACBuiltin* builtin) {
+  return builtin->dst != NULL ? tac_val_to_asm(builtin->dst)
+                              : reg_operand(kScratchRegA, &kWordType);
+}
+
+// Select the instruction for a builtin. An atomic word load or store is one
+// memory access and so atomic by itself; the volatile forms keep each a
+// separate access of the full word. Every other builtin becomes an
+// AsmBuiltin.
+static struct AsmInstr* builtin_to_asm(const struct TACBuiltin* builtin) {
+  struct Operand* addr = builtin->addr != NULL ? tac_val_to_asm(builtin->addr) : NULL;
+  struct Operand* value = builtin->value != NULL ? tac_val_to_asm(builtin->value) : NULL;
+  if (builtin->op == TAC_ATOMIC_STORE) {
+    return asm_store(true, addr, value, builtin->offset, &kWordType);
+  }
+  if (builtin->op == TAC_ATOMIC_LOAD) {
+    return asm_load(true, builtin_result_operand(builtin), addr, builtin->offset);
+  }
+  struct AsmInstr* instr = new_asm_instr(ASM_BUILTIN);
+  instr->instr.asm_builtin.op = builtin->op;
+  instr->instr.asm_builtin.dst =
+      tac_builtin_has_result(builtin->op) ? builtin_result_operand(builtin) : NULL;
+  instr->instr.asm_builtin.addr = addr;
+  instr->instr.asm_builtin.value = value;
+  instr->instr.asm_builtin.offset = builtin->offset;
+  instr->instr.asm_builtin.number = builtin->number;
+  return instr;
+}
+
 static struct AsmInstr* asm_label_instr(struct Slice* label) {
   struct AsmInstr* instr = new_asm_instr(ASM_LABEL);
   instr->instr.asm_label.label = label;
@@ -1001,6 +1034,8 @@ static const char* tac_instr_name(enum TACInstrType type) {
       return "TACSTORE";
     case TACCOPY_TO_OFFSET:
       return "TACCOPY_TO_OFFSET";
+    case TACBUILTIN:
+      return "TACBUILTIN";
     default:
       return "TAC<unknown>";
   }
@@ -1730,6 +1765,8 @@ struct AsmInstr* instr_to_asm(struct Slice* func_name, struct TACInstr* tac_inst
       instr->next = asm_narrow_fixup(instr->instr.asm_extend.dst);
       return instr;
     }
+    case TACBUILTIN:
+      return builtin_to_asm(&tac_instr->instr.tac_builtin);
     default:
       asm_gen_error("instruction", func_name, "unknown TAC instruction type %d (%s)",
                     (int)tac_instr->type, tac_instr_name(tac_instr->type));
@@ -1916,6 +1953,18 @@ struct OperandSlots asm_operand_slots(struct AsmInstr* asm_instr) {
       add_slot(&slots, &in->asm_cmov.cmp2, OPERAND_USE);
       add_slot(&slots, &in->asm_cmov.dst, OPERAND_USE);
       add_slot(&slots, &in->asm_cmov.src, OPERAND_USE);
+      break;
+    case ASM_BUILTIN:
+      // Only the operands the operation has (struct AsmBuiltin).
+      if (in->asm_builtin.dst != NULL) {
+        add_slot(&slots, &in->asm_builtin.dst, OPERAND_DEF);
+      }
+      if (in->asm_builtin.addr != NULL) {
+        add_slot(&slots, &in->asm_builtin.addr, OPERAND_USE);
+      }
+      if (in->asm_builtin.value != NULL) {
+        add_slot(&slots, &in->asm_builtin.value, OPERAND_USE);
+      }
       break;
     case ASM_CALL:
     case ASM_TAIL_CALL:

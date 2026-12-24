@@ -147,9 +147,13 @@ extern struct Type kCharType;
 
 // ------------------------- Typechecking Functions ------------------------- //
 
-// Typecheck every declaration in a program.
+// Typecheck every declaration in a program. kernel_mode says that the program
+// is compiled with -kernel, which the privileged builtins require
+// (builtins.h). interpreted says that the TAC interpreter is going to run
+// the program (-interp): it has nothing for a privileged builtin to act on,
+// so a call to one is a type error then.
 // Returns true on success; false on any type error.
-bool typecheck_program(struct Program* program);
+bool typecheck_program(struct Program* program, bool kernel_mode, bool interpreted);
 
 // Typecheck a file-scope declaration.
 // Returns true on success; false on any type error.

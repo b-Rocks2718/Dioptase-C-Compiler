@@ -1,0 +1,111 @@
+Key: q.13
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: old.11
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: p.6
+  Type: int*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: c.9
+  Type: char
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: was.12
+  Type: enum Mode.0
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: device.8
+  Type: volatile int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: u.4
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: mode.5
+  Type: enum Mode.0
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: limit.7
+  Type: const int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: main
+  Type: func(ret_type=int, param_types=[])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: i.3
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: wide.10
+  Type: long
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Program(
+    
+    EnumDclr(name=Mode.0, values=[
+        EnumValue(name=IDLE.1, value=0), 
+        EnumValue(name=BUSY.2, value=1), 
+    ]);
+    FunDclr(
+        main,
+        storage=none
+        params=[]
+        type=func(ret_type=int, param_types=[]),
+        body=
+            VarDclr(none, int, i.3, SingleInit(LitExpr(int, 0):int));
+            VarDclr(none, uint, u.4, SingleInit(Cast(uint, LitExpr(int, 0):int):uint));
+            VarDclr(none, enum Mode.0, mode.5, SingleInit(Cast(enum Mode.0, LitExpr(uint, 0):uint):enum Mode.0));
+            VarDclr(none, int*, p.6, SingleInit(AddrOf(Var(i.3):int):int*));
+            VarDclr(none, const int, limit.7, SingleInit(Cast(const int, LitExpr(int, 3):int):const int));
+            VarDclr(none, volatile int, device.8, SingleInit(Cast(volatile int, LitExpr(int, 0):int):volatile int));
+            VarDclr(none, char, c.9, SingleInit(Cast(char, LitExpr(int, 3):int):char));
+            VarDclr(none, long, wide.10, SingleInit(Cast(long, FunCallExpr(Var(__atomic_exchange_n):untyped, [AddrOf(Var(u.4):uint):uint*, Cast(uint, Var(c.9):char):uint, ]):uint):long));
+            VarDclr(none, int, old.11, SingleInit(FunCallExpr(Var(__atomic_fetch_add):untyped, [AddrOf(Var(i.3):int):int*, Cast(int, Var(wide.10):long):int, ]):int));
+            VarDclr(none, enum Mode.0, was.12, SingleInit(FunCallExpr(Var(__atomic_exchange_n):untyped, [AddrOf(Var(mode.5):enum Mode.0):enum Mode.0*, Cast(enum Mode.0, LitExpr(uint, 1):uint):enum Mode.0, ]):enum Mode.0));
+            VarDclr(none, int*, q.13, SingleInit(FunCallExpr(Var(__atomic_exchange_n):untyped, [AddrOf(Var(p.6):int*):int**, Cast(int*, LitExpr(int, 0):int):int*, ]):int*));
+            ExprStmt(FunCallExpr(Var(__atomic_store_n):untyped, [AddrOf(Var(device.8):volatile int):volatile int*, Var(old.11):int, ]):void);
+            Return(AddOp(AddOp(AddOp(FunCallExpr(Var(__atomic_load_n):untyped, [AddrOf(Var(limit.7):const int):const int*, ]):int, FunCallExpr(Var(__atomic_load_n):untyped, [AddrOf(Var(device.8):volatile int):volatile int*, ]):int):int, BoolEq(Var(was.12):enum Mode.0, Cast(enum Mode.0, LitExpr(uint, 0):uint):enum Mode.0):int):int, BoolEq(Var(q.13):int*, Var(p.6):int*):int):int, main);
+    );
+)

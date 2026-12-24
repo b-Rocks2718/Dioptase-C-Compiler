@@ -1,0 +1,2 @@
+Typechecking failed
+Type error at tests/types_invalid/atomic_arg_count.c:3:25: __atomic_load_n takes 1 argument, but the call passes 2

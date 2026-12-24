@@ -17,6 +17,10 @@
 // that lives in memory (a static, an address-taken or volatile local), so it
 // cannot add a store the source program did not ask for.
 //
+// Only a copy is ever made unconditional. A builtin under the condition is
+// not a copy and keeps its branch: it writes memory or machine state, and it
+// runs only when control reaches it (TAC.h, "Builtins as barriers").
+//
 // Must run after instruction selection and before register allocation: it
 // matches Cmp/CondJump/Mov sequences of pseudos, and Cmov operands are
 // allocated like any others.

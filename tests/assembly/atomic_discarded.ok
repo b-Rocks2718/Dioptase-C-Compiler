@@ -1,0 +1,138 @@
+	
+	.data
+	
+	.text
+
+	.global in_for
+in_for:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -8
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	add r10 r0 5
+	swpa r9, r10, [r9, 0]
+in_for.for.6.start:
+	lwa r9, [bp, -4]
+	lwa r9, [r9, 0]
+	swa r9, [bp, -8]
+	lwa r9, [bp, -8]
+	cmp r9 8
+	ble in_for.for.6.break
+in_for.for.6.continue:
+	lwa r9, [bp, -4]
+	add r10 r0 1
+	fada r9, r10, [r9, 0]
+	jmp in_for.for.6.start
+in_for.for.6.break:
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global in_comma
+in_comma:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	add r10 r0 1
+	fada r9, r10, [r9, 0]
+	lwa r9, [bp, -4]
+	add r10 r0 9
+	swpa r9, r10, [r9, 0]
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global under_cast
+under_cast:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	add r10 r0 2
+	fada r9, r10, [r9, 0]
+	lwa r9, [bp, -4]
+	add r10 r0 3
+	swpa r9, r10, [r9, 0]
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global in_arm
+in_arm:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -8
+	# Function Body
+	swa r1, [bp, -4]
+	swa r2, [bp, -8]
+	lwa r9, [bp, -8]
+	cmp r9 r0
+	bz in_arm.else.0
+	lwa r9, [bp, -4]
+	add r10 r0 1
+	fada r9, r10, [r9, 0]
+	jmp in_arm.end.1
+in_arm.else.0:
+in_arm.end.1:
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global value_used
+value_used:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -12
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	add r10 r0 4
+	fada r9, r10, [r9, 0]
+	lwa r9, [bp, -4]
+	add r10 r0 6
+	swpa r9, r10, [r9, 0]
+	swa r9, [bp, -8]
+	lwa r10, [bp, -8]
+	mov r9 r10
+	swa r9, [bp, -12]
+	lwa r1, [bp, -12]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret

@@ -1,0 +1,177 @@
+	
+	.data
+	
+	.text
+
+	.global exchange
+exchange:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -12
+	# Function Body
+	swa r1, [bp, -4]
+	swa r2, [bp, -8]
+	lwa r9, [bp, -4]
+	lwa r10, [bp, -8]
+	swpa r9, r10, [r9, 4]
+	swa r9, [bp, -12]
+	lwa r1, [bp, -12]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global set_owner
+set_owner:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -12
+	# Function Body
+	swa r1, [bp, -4]
+	swa r2, [bp, -8]
+	lwa r9, [bp, -4]
+	lwa r10, [bp, -8]
+	swpa r9, r10, [r9, 8]
+	swa r9, [bp, -12]
+	lwa r1, [bp, -12]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global add
+add:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -12
+	# Function Body
+	swa r1, [bp, -4]
+	swa r2, [bp, -8]
+	lwa r9, [bp, -4]
+	lwa r10, [bp, -8]
+	fada r9, r10, [r9, 4]
+	swa r9, [bp, -12]
+	lwa r1, [bp, -12]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global load
+load:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -8
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	lwa r9, [r9, 4]
+	swa r9, [bp, -8]
+	lwa r1, [bp, -8]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global store
+store:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -8
+	# Function Body
+	swa r1, [bp, -4]
+	swa r2, [bp, -8]
+	lwa r9, [bp, -8]
+	lwa r10, [bp, -4]
+	swa r9, [r10, 4]
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global unused
+unused:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	swpa r9, r0, [r9, 0]
+	lwa r9, [bp, -4]
+	add r10 r0 1
+	fada r9, r10, [r9, 4]
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global acquire
+acquire:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -8
+	# Function Body
+	swa r1, [bp, -4]
+acquire.while.12.continue:
+	lwa r9, [bp, -4]
+	add r10 r0 1
+	swpa r9, r10, [r9, 0]
+	swa r9, [bp, -8]
+	lwa r9, [bp, -8]
+	cmp r9 r0
+	bz acquire.while.12.break
+	jmp acquire.while.12.continue
+acquire.while.12.break:
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret

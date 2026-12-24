@@ -362,6 +362,13 @@ static struct CopyEffect compute_effect(struct CopyPropState* s, struct TACInstr
       e.kind = COPY_EFFECT_KILL_ALIASED;
       e.kill_var1 = kill_id_for_val(s, instr->instr.tac_call_indirect.dst);
       break;
+    case TACBUILTIN:
+      // A builtin is the call it replaced (TAC.h, "Builtins as barriers"):
+      // it or another core may have written any aliased variable, so a copy
+      // recorded for one no longer holds after it.
+      e.kind = COPY_EFFECT_KILL_ALIASED;
+      e.kill_var1 = kill_id_for_val(s, instr->instr.tac_builtin.dst);
+      break;
     case TACUNARY:
       e.kind = COPY_EFFECT_KILL;
       e.kill_var1 = kill_id_for_val(s, instr->instr.tac_unary.dst);

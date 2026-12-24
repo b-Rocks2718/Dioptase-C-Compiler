@@ -1,0 +1,80 @@
+Key: old.4
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: entry.6
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: core.3
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: page.2
+  Type: uchar*
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: user_sp.5
+  Type: uint
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: narrow.1
+  Type: char
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Key: main
+  Type: func(ret_type=int, param_types=[])
+  Attributes:
+    Attr Type: Function
+    Is Defined: true
+    Storage Class: None
+
+Key: small.0
+  Type: int
+  Attributes:
+    Attr Type: Local Variable
+    Is Defined: true
+    Storage Class: None
+
+Program(
+    FunDclr(
+        main,
+        storage=none
+        params=[]
+        type=func(ret_type=int, param_types=[]),
+        body=
+            VarDclr(none, int, small.0, SingleInit(LitExpr(int, 3):int));
+            VarDclr(none, char, narrow.1, SingleInit(Cast(char, LitExpr(int, 4):int):char));
+            VarDclr(none, uchar*, page.2, SingleInit(Cast(uchar*, LitExpr(int, 0):int):uchar*));
+            VarDclr(none, uint, core.3, SingleInit(FunCallExpr(Var(__builtin_crmv_read):untyped, [LitExpr(int, 9):int, ]):uint));
+            VarDclr(none, uint, old.4, SingleInit(FunCallExpr(Var(__builtin_crmv_write):untyped, [LitExpr(int, 1):int, Cast(uint, Var(small.0):int):uint, ]):uint));
+            VarDclr(none, uint, user_sp.5, SingleInit(FunCallExpr(Var(__builtin_crmv_read_r31):untyped, []):uint));
+            VarDclr(none, uint, entry.6, SingleInit(FunCallExpr(Var(__builtin_tlbr):untyped, [Cast(uint, Var(page.2):uchar*):uint, ]):uint));
+            ExprStmt(FunCallExpr(Var(__builtin_crmv_write_r31):untyped, [Cast(uint, Var(narrow.1):char):uint, ]):void);
+            ExprStmt(FunCallExpr(Var(__builtin_tlbw):untyped, [Var(entry.6):uint, Cast(uint, LitExpr(int, 4096):int):uint, ]):void);
+            ExprStmt(FunCallExpr(Var(__builtin_tlbi):untyped, [Cast(uint, Var(small.0):int):uint, ]):void);
+            ExprStmt(FunCallExpr(Var(__builtin_tlbc):untyped, []):void);
+            ExprStmt(FunCallExpr(Var(__builtin_ipi):untyped, [AddOp(LitExpr(int, 1):int, LitExpr(int, 2):int):int, ]):void);
+            ExprStmt(FunCallExpr(Var(__builtin_mode_sleep):untyped, []):void);
+            ExprStmt(FunCallExpr(Var(__builtin_mode_halt):untyped, []):void);
+            Return(Cast(int, AddOp(AddOp(Var(core.3):uint, Var(old.4):uint):uint, Var(user_sp.5):uint):uint):int, main);
+    );
+)
