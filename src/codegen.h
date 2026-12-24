@@ -276,9 +276,11 @@ struct MachineInstr {
 // Lower a pseudo-free ASM program to machine instructions. Reads the global
 // asm_symbol_table for static object layout. With near_calls, a call by name
 // is two instructions that reach +-8 MiB instead of the assembler's `call`,
-// which is three and reaches any address. Exits with a diagnostic on
-// malformed input; never returns NULL.
-struct MachineProg* prog_to_machine(struct AsmProg* asm_prog, bool near_calls);
+// which is three and reaches any address. With far_data, reading or writing a
+// global goes through its address and reaches +-2 MiB instead of +-1 MiB, for
+// one instruction more. Exits with a diagnostic on malformed input; never
+// returns NULL.
+struct MachineProg* prog_to_machine(struct AsmProg* asm_prog, bool near_calls, bool far_data);
 
 // Return true if the given register is callee-saved according to the calling convention.
 bool is_callee_saved(enum Reg reg);

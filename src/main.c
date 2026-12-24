@@ -309,6 +309,7 @@ struct CommandLine {
   bool emit_binary;      // -bin: binary instead of hex output
   bool emit_debug_info;  // -g
   bool kernel_mode;      // -kernel
+  bool far_data;         // -far-data
   const char* filename;
   const char* output_path;
   const char* crt_dir;   // -crt
@@ -319,7 +320,7 @@ struct CommandLine {
 
 // Print the usage line to stderr.
 static void print_usage(const char* argv0) {
-  fprintf(stderr, "usage: %s [-preprocess] [-tokens] [-ast] [-idents] [-labels] [-types] [-tac] [-cfg] [-cg] [-asm] [-interp] [-s] [-bin] [-g] [-kernel] [-crt <dir>] [-o <file>] [-DNAME[=value]] <file name>\n", argv0);
+  fprintf(stderr, "usage: %s [-preprocess] [-tokens] [-ast] [-idents] [-labels] [-types] [-tac] [-cfg] [-cg] [-asm] [-interp] [-s] [-bin] [-g] [-kernel] [-far-data] [-crt <dir>] [-o <file>] [-DNAME[=value]] <file name>\n", argv0);
 }
 
 // Report a command-line error and exit with BCC_EXIT_INPUT.
@@ -385,6 +386,8 @@ static void parse_command_line(int argc, const char* const* argv, struct Command
       cl->emit_debug_info = true;
     } else if (strcmp(arg, "-kernel") == 0) {
       cl->kernel_mode = true;
+    } else if (strcmp(arg, "-far-data") == 0) {
+      cl->far_data = true;
     } else if (strcmp(arg, "-crt") == 0) {
       if (i + 1 >= argc) {
         command_line_error(cl, argv[0], "option -crt requires a CRT directory path\n", NULL, false);
@@ -682,7 +685,7 @@ int main(int argc, const char *const *const argv) {
       // A kernel image can place code where it wants (.origin,
       // Dioptase-Assembler/docs/syntax.md) and keeps `call`, which works at
       // any distance.
-      struct MachineProg* machine_prog = prog_to_machine(asm_prog, !cl.kernel_mode);
+      struct MachineProg* machine_prog = prog_to_machine(asm_prog, !cl.kernel_mode, cl.far_data);
       if (machine_prog == NULL) {
         fprintf(stderr, "ASM generation failed: codegen returned NULL\n");
         return finish(&c, BCC_EXIT_INTERNAL);

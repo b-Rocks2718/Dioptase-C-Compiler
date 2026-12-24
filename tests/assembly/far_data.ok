@@ -1,0 +1,198 @@
+	
+	.data
+	.align 2
+half:
+	.fild 3
+	.align 1
+byte:
+	.filb 4
+	.align 4
+	.global word
+word:
+	.space 4
+	
+	.text
+
+	.global read_all
+read_all:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -32
+	# Function Body
+	adpc r9 half
+	lda r9, [r9, 0]
+	sxtd r9 r9
+	swa r9, [bp, -4]
+	adpc r9 word
+	lwa r9, [r9, 0]
+	lwa r10, [bp, -4]
+	add r9 r9 r10
+	swa r9, [bp, -8]
+	adpc r9 byte
+	lba r9, [r9, 0]
+	sxtb r9 r9
+	swa r9, [bp, -12]
+	lwa r9, [bp, -8]
+	lwa r10, [bp, -12]
+	add r9 r9 r10
+	swa r9, [bp, -16]
+	adpc r9 pair + 4
+	lwa r9, [r9, 0]
+	swa r9, [bp, -20]
+	lwa r9, [bp, -16]
+	lwa r10, [bp, -20]
+	add r9 r9 r10
+	swa r9, [bp, -24]
+	adpc r9 row + 12
+	lwa r9, [r9, 0]
+	swa r9, [bp, -28]
+	lwa r9, [bp, -24]
+	lwa r10, [bp, -28]
+	add r9 r9 r10
+	swa r9, [bp, -32]
+	lwa r1, [bp, -32]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global write_all
+write_all:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -8
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	adpc r10 word
+	swa r9, [r10, 0]
+	lwa r9, [bp, -4]
+	tncd r9 r9
+	sda r9, [bp, -6]
+	lda r9, [bp, -6]
+	adpc r10 half
+	sda r9, [r10, 0]
+	lwa r9, [bp, -4]
+	tncb r9 r9
+	sba r9, [bp, -7]
+	lba r9, [bp, -7]
+	adpc r10 byte
+	sba r9, [r10, 0]
+	lwa r9, [bp, -4]
+	adpc r10 pair + 4
+	swa r9, [r10, 0]
+	adpc r9 row + 12
+	swa r0, [r9, 0]
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global copy
+copy:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	adpc r9 pair
+	lwa r9, [r9, 0]
+	swa r9, [bp, -4]
+	lwa r9, [bp, -4]
+	adpc r10 word
+	swa r9, [r10, 0]
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global update
+update:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	adpc r9 pair + 4
+	lwa r9, [r9, 0]
+	swa r9, [bp, -4]
+	adpc r9 word
+	lwa r9, [r9, 0]
+	lwa r10, [bp, -4]
+	add r9 r9 r10
+	adpc r10 word
+	swa r9, [r10, 0]
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global through
+through:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -8
+	# Function Body
+	swa r1, [bp, -4]
+	lwa r9, [bp, -4]
+	lwa r9, [r9, 0]
+	swa r9, [bp, -8]
+	lwa r1, [bp, -8]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+
+	.global where
+where:
+	# Function Prologue
+	push ra
+	push bp
+	mov bp sp
+	add sp sp -4
+	# Function Body
+	adpc r10 pair
+	swa r10, [bp, -4]
+	lwa r9, [bp, -4]
+	add r9 r9 4
+	swa r9, [bp, -4]
+	lwa r1, [bp, -4]
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
+	mov r1 r0
+	# Function Epilogue
+	mov sp bp
+	pop bp
+	pop ra
+	ret
